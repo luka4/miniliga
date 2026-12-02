@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 68" width="52" height="68">
+  <!-- hat: cone flopping over to the right -->
+  <path d="M6 27 C7 14 16 5 28 5 C38 5 45 10 47 20 L48 25 L42 25 L40 27 Z" fill="#d32f2f"/>
+  <path d="M28 5 C38 5 45 10 47 20 L48 25 L44.5 25 C43.5 15 37 8 28 7.5 Z" fill="#a51f1f"/>
+  <path d="M33 13 C37 17 39 22 40 27 L35 27 C35 21 34.5 17 33 13 Z" fill="#a51f1f"/>
+  <!-- pompom -->
+  <circle cx="47" cy="25" r="5" fill="#ffffff"/>
+  <path d="M43 28 A5 5 0 0 0 52 25.5 A5 5 0 0 1 43 28 Z" fill="#e3e8ee"/>
+  <!-- face -->
+  <ellipse cx="25" cy="37" rx="14" ry="11" fill="#f6c7a4"/>
+  <!-- beard -->
+  <path d="M9 36 C8 46 11 55 17 60 C19 64 23 66 25 66 C27 66 31 64 33 60 C39 55 42 46 41 36 C39 42 36 45 33 45 C30 47 20 47 17 45 C14 45 11 42 9 36 Z" fill="#ffffff"/>
+  <path d="M13 50 C16 56 20 60 25 61 C30 60 34 56 37 50 C35 57 31 63 25 64 C19 63 15 57 13 50 Z" fill="#e3e8ee"/>
+  <!-- cheeks -->
+  <circle cx="15.5" cy="40" r="3" fill="#ef8f8f"/>
+  <circle cx="34.5" cy="40" r="3" fill="#ef8f8f"/>
+  <!-- eyes + brows -->
+  <ellipse cx="20" cy="35.5" rx="1.7" ry="2.1" fill="#2b2b2b"/>
+  <ellipse cx="30" cy="35.5" rx="1.7" ry="2.1" fill="#2b2b2b"/>
+  <circle cx="20.6" cy="34.8" r="0.6" fill="#ffffff"/>
+  <circle cx="30.6" cy="34.8" r="0.6" fill="#ffffff"/>
+  <path d="M16 32 C18 30 21 30 23 31.5 L22.5 33 C20.5 32 18.5 32 16.5 33.5 Z" fill="#ffffff"/>
+  <path d="M34 32 C32 30 29 30 27 31.5 L27.5 33 C29.5 32 31.5 32 33.5 33.5 Z" fill="#ffffff"/>
+  <!-- mouth -->
+  <ellipse cx="25" cy="47.5" rx="2.6" ry="1.8" fill="#9c2a2a"/>
+  <!-- moustache -->
+  <path d="M25 42 C22 41 17 41 14 44 C13 46 15 47.5 17 46.5 C20 45.5 23 46 25 45 C27 46 30 45.5 33 46.5 C35 47.5 37 46 36 44 C33 41 28 41 25 42 Z" fill="#ffffff"/>
+  <path d="M15 46.5 C17 47.5 20 46.5 25 45.5 C30 46.5 33 47.5 35 46.5 C33 48.5 29 48 25 47 C21 48 17 48.5 15 46.5 Z" fill="#e3e8ee"/>
+  <!-- nose -->
+  <ellipse cx="25" cy="40.5" rx="2.8" ry="2.4" fill="#e3876b"/>
+  <circle cx="24" cy="39.6" r="0.8" fill="#f4b29c"/>
+  <!-- fur brim -->
+  <rect x="5" y="23" width="38" height="8" rx="4" fill="#ffffff"/>
+  <path d="M6 29 C9 31.5 13 31 16 30 C20 31.5 24 31.5 28 30 C32 31.5 36 31.5 39 30 C41 31 42 30 42.5 28.5 C41 32 39 31.5 39 31.5 L9 31.5 C7.5 31.5 6.3 30.5 6 29 Z" fill="#e3e8ee"/>
+</svg>
