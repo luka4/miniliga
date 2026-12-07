@@ -4,13 +4,21 @@ const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039
 export const decode = (s) => s.replace(/&(amp|lt|gt|quot|nbsp|#039);/g, (m) => ENTITIES[m]);
 const text = (s) => decode(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 
-// Round ids (zobr_kolo_id) in the order they appear on the rounds index.
-export function parseRoundIds(html) {
-  const ids = [...html.matchAll(/kola_zobr=1&zobr_kolo_id=(\d+)'/g)].map((m) => Number(m[1]));
-  return [...new Set(ids)].filter((id) => id > 0);
+// Rounds of the rounds index, in order: { id (zobr_kolo_id), phase } where phase is the round type column,
+// e.g. "Základné" (regular season) or "Nadstavba" (second phase, split into groups).
+export function parseRounds(html) {
+  const rounds = [];
+  for (const [, row] of html.matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)) {
+    const id = Number(row.match(/kola_zobr=1&zobr_kolo_id=(\d+)'/)?.[1]);
+    if (!(id > 0) || rounds.some((r) => r.id === id)) continue;
+    const cells = [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((m) => text(m[1]));
+    rounds.push({ id, phase: cells[1] ?? '' });
+  }
+  return rounds;
 }
 
 // Team matches of one round page. score is null when not played yet ("- : -").
+// stage is the first column: "Zákl." in the regular season, "Nadst_hore" / "Nadst_dole" (upper/lower group) after it.
 export function parseRound(html) {
   const matches = [];
   for (const [, row] of html.matchAll(/<tr style='background-color: #e0f0ff'>(.*?)<\/tr>/gs)) {
@@ -24,6 +32,7 @@ export function parseRound(html) {
     const id = row.match(/zapas_zobr_id=(\d+)/)?.[1];
     matches.push({
       id: id ? Number(id) : null,
+      stage: text(cells[0]),
       home,
       away,
       score: sc ? [Number(sc[1]), Number(sc[2])] : null,
