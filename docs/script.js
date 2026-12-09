@@ -2964,41 +2964,56 @@ function renderHighlightMatchRow({ rank, a, b, score, metric, metricTitle }) {
     </div>`;
 }
 
-// Shows the first `initial` items of a list, then reveals `step` more per click of a button placed
-// right after the list; once everything is shown the button collapses the list again.
-// Safe to call again after the list is re-rendered (the button is reused).
-function attachShowMore(listEl, { initial = 5, step = 10 } = {}) {
-    if (!listEl) return;
-    let btn = listEl.nextElementSibling;
-    if (!btn || !btn.classList.contains('show-more-btn')) {
-        btn = document.createElement('button');
+// "Show more" for paired lists. Each list shows its first `initial` items and gets its own button
+// (used on phones, where the lists are stacked); `groupAfter` gets one button that opens all lists at
+// once (used on desktop, where they sit side by side; CSS picks which buttons are visible).
+// The open count lives here, so it survives re-rendering the lists (e.g. switching rounds) but not a
+// page reload. Returns a refresh function to call after the lists are re-rendered.
+function createShowMore(lists, { initial = 5, step = 10, groupAfter = null } = {}) {
+    lists = lists.filter(Boolean);
+    const shown = new Map(lists.map(l => [l, initial]));
+    const items = (l) => Array.from(l.children).filter(el => !el.classList.contains('highlights-empty-state'));
+    const remainingOf = (ls) => Math.max(...ls.map(l => items(l).length - shown.get(l)));
+    const makeBtn = (variant, ls) => {
+        const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'show-more-btn';
-        listEl.after(btn);
-    }
-    listEl.setAttribute('data-show-more', '');
-    const items = Array.from(listEl.children).filter(el => !el.classList.contains('highlights-empty-state'));
-    let shown = initial;
-    const update = () => {
-        items.forEach((el, i) => { el.hidden = i >= shown; });
-        const remaining = items.length - shown;
-        btn.hidden = items.length <= initial;
+        btn.className = `show-more-btn show-more-btn--${variant}`;
+        btn.addEventListener('click', () => {
+            const before = btn.getBoundingClientRect().top;
+            const expanding = remainingOf(ls) > 0;
+            const next = expanding ? Math.max(...ls.map(l => shown.get(l))) + step : initial;
+            ls.forEach(l => shown.set(l, next));
+            update();
+            // Collapsing shortens the page above the button: keep the button where the reader is.
+            if (!expanding) window.scrollBy(0, btn.getBoundingClientRect().top - before);
+        });
+        return btn;
+    };
+    const setBtn = (btn, ls) => {
+        const remaining = remainingOf(ls);
+        btn.hidden = Math.max(...ls.map(l => items(l).length)) <= initial;
         btn.textContent = remaining > 0 ? `Zobraziť viac (+${Math.min(step, remaining)})` : 'Zobraziť menej';
         btn.setAttribute('aria-expanded', remaining > 0 ? 'false' : 'true');
     };
-    btn.onclick = () => {
-        if (shown < items.length) {
-            shown += step;
-            update();
-        } else {
-            // Collapsing shortens the page above the button: keep the button where the reader is.
-            const before = btn.getBoundingClientRect().top;
-            shown = initial;
-            update();
-            window.scrollBy(0, btn.getBoundingClientRect().top - before);
-        }
+    const singleBtns = new Map(lists.map(l => {
+        const btn = makeBtn('single', [l]);
+        l.setAttribute('data-show-more', '');
+        l.after(btn);
+        return [l, btn];
+    }));
+    let groupBtn = null;
+    if (groupAfter) {
+        groupBtn = makeBtn('group', lists);
+        groupAfter.after(groupBtn);
+    }
+    const update = () => {
+        lists.forEach(l => {
+            items(l).forEach((el, i) => { el.hidden = i >= shown.get(l); });
+            setBtn(singleBtns.get(l), [l]);
+        });
+        if (groupBtn) setBtn(groupBtn, lists);
     };
-    update();
+    return update;
 }
 
 function renderHighlightsPage() {
@@ -3138,6 +3153,13 @@ function renderHighlightsPage() {
         roundSelect.appendChild(option);
     });
 
+    // One "show more" per row of paired lists; how far they are open is kept while paging rounds.
+    const showMoreGroups = [
+        [topMatchesWeekContainer, upsetDiv],
+        [gainList, effectivenessList]
+    ].map(lists => createShowMore(lists, { groupAfter: lists[0].closest('.highlights-duo') }));
+    const refreshShowMore = () => showMoreGroups.forEach(refresh => refresh());
+
     const renderRoundHighlights = (roundId) => {
         latestRoundContainer.innerHTML = '';
         topMatchesWeekContainer.innerHTML = '';
@@ -3161,7 +3183,7 @@ function renderHighlightsPage() {
                 emptyMessage: 'V tomto kole zatiaľ nie je dostupná efektivita dvojhier ani štvorhier.'
             });
             upsetDiv.innerHTML = setEmptyStateHtml('V tomto kole zatiaľ nie sú zaznamenané prekvapenia.');
-            [topMatchesWeekContainer, upsetDiv, gainList, effectivenessList].forEach(el => attachShowMore(el));
+            refreshShowMore();
             updateRoundNavButtons(null);
             return;
         }
@@ -3208,7 +3230,6 @@ function renderHighlightsPage() {
         } else {
             topMatchesWeekContainer.innerHTML = setEmptyStateHtml('V tomto kole nie sú odohrané dvojhry.');
         }
-        attachShowMore(topMatchesWeekContainer);
 
         const topMatch = rankedSingles[0] || null;
         if (topMatch) {
@@ -3232,13 +3253,11 @@ function renderHighlightsPage() {
             const tp = topPerformers[0];
             topPerformanceCardBack.innerHTML = `${tp.name} (${tp.team})<br>Zisk ratingu: +${tp.roundGain.toFixed(1)}`;
         }
-        attachShowMore(gainList);
 
         renderLatestRoundEffectivenessList(players, effectivenessList, {
             limit: Infinity,
             emptyMessage: 'V tomto kole zatiaľ nie je dostupná efektivita dvojhier ani štvorhier.'
         });
-        attachShowMore(effectivenessList);
 
         const sortedUpsets = [...upsetsList].sort((a, b) => b.diff - a.diff);
         if (sortedUpsets.length > 0) {
@@ -3256,7 +3275,6 @@ function renderHighlightsPage() {
             upsetDiv.innerHTML = setEmptyStateHtml('V tomto kole zatiaľ nie sú zaznamenané prekvapenia.');
             topUpsetCardBack.innerHTML = 'V tomto kole zatiaľ nebolo zaznamenané prekvapenie.';
         }
-        attachShowMore(upsetDiv);
 
         const fixtures = {};
         selectedRoundMatches.forEach(g => {
@@ -3325,6 +3343,7 @@ function renderHighlightsPage() {
         } else {
             teamOfWeekCardBack.innerHTML = 'V tomto kole nebol zaznamenaný jednoznačný tím týždňa.';
         }
+        refreshShowMore();
         updateRoundNavButtons(effectiveRoundId);
     };
 

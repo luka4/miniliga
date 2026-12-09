@@ -317,4 +317,10 @@ body.sport-pages .show-more-btn {
 }
 body.sport-pages .show-more-btn:hover { background: var(--ink); color: #fff; }
 body.sport-pages .show-more-btn:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
-body.sport-pages .show-more-btn[hidden] { display: none; }
+body.sport-pages .show-more-btn[hidden] { display: none !important; }
+/* Desktop: one button under each pair of columns; phone (stacked lists): one under each list */
+body.sport-pages .show-more-btn--group { display: none; }
+@media (min-width: 801px) {
+  body.sport-pages .show-more-btn--group { display: block; }
+  body.sport-pages .show-more-btn--single { display: none; }
+}
