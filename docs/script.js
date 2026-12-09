@@ -1092,6 +1092,13 @@ function avgRating(list) {
     return list.length ? list.reduce((s, p) => s + p.rating, 0) / list.length : 0;
 }
 
+// Average of a player's rating after each round they played (same as the end of
+// the dashed "Priemerný rating" chart line); null if they have no rated rounds
+function getPlayerAverageRating(p) {
+    const values = Object.values((p && p.history) || {}).filter(Number.isFinite);
+    return values.length ? values.reduce((s, v) => s + v, 0) / values.length : null;
+}
+
 // Sort roster by activity (matches), then rating, then name
 function sortRoster(list) {
     return [...list].sort((a, b) => {
@@ -5889,6 +5896,11 @@ function renderRatingPage() {
             }
         }
         document.getElementById('currentRatingVal').innerText = p.rating.toFixed(2);
+        const avgRatingEl = document.getElementById('averageRatingVal');
+        if (avgRatingEl) {
+            const avg = getPlayerAverageRating(p);
+            avgRatingEl.innerText = avg !== null ? avg.toFixed(2) : '-';
+        }
 
         playerModal.style.display = "flex";
         const modalContent = playerModal.querySelector('.modal-content');
@@ -8063,6 +8075,13 @@ function renderMyStatsPage() {
         const peak = findPeakRating(p);
         document.getElementById('myPeakRating').textContent = peak.rating.toFixed(2);
         document.getElementById('myPeakWhen').textContent = peak.when;
+
+        // Average rating over the rounds the player played
+        const avgRatingEl = document.getElementById('myAverageRating');
+        if (avgRatingEl) {
+            const avg = getPlayerAverageRating(p);
+            avgRatingEl.textContent = avg !== null ? avg.toFixed(2) : '-';
+        }
 
         // Win/Loss record (colored)
         const wins = p.wins + p.dWins;
