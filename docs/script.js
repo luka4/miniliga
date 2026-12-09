@@ -2953,6 +2953,54 @@ function setupHomeRoundNav(allRoundIds, currentRoundId, players, teamMap) {
 }
 
 // --- HIGHLIGHTS PAGE ---
+// One compact line per singles match: rank | player A · score · player B | value chip.
+function renderHighlightMatchRow({ rank, a, b, score, metric, metricTitle }) {
+    const side = (p, cls) => `<div class="hl-side ${cls}"><span class="hl-name">${highlightMyName(p.name)}</span>`
+        + `<span class="hl-meta">${escapeHtml(p.team || 'N/A')} · ${Math.round(p.rating)}</span></div>`;
+    return `<div class="hl-match">
+        <div class="tp-rank">${rank}</div>
+        <div class="hl-pair">${side(a, 'hl-side--a')}<div class="hl-score">${escapeHtml(score)}</div>${side(b, 'hl-side--b')}</div>
+        <div class="tp-gain hl-metric" title="${escapeAttr(metricTitle)}">${escapeHtml(metric)}</div>
+    </div>`;
+}
+
+// Shows the first `initial` items of a list, then reveals `step` more per click of a button placed
+// right after the list; once everything is shown the button collapses the list again.
+// Safe to call again after the list is re-rendered (the button is reused).
+function attachShowMore(listEl, { initial = 5, step = 10 } = {}) {
+    if (!listEl) return;
+    let btn = listEl.nextElementSibling;
+    if (!btn || !btn.classList.contains('show-more-btn')) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'show-more-btn';
+        listEl.after(btn);
+    }
+    listEl.setAttribute('data-show-more', '');
+    const items = Array.from(listEl.children).filter(el => !el.classList.contains('highlights-empty-state'));
+    let shown = initial;
+    const update = () => {
+        items.forEach((el, i) => { el.hidden = i >= shown; });
+        const remaining = items.length - shown;
+        btn.hidden = items.length <= initial;
+        btn.textContent = remaining > 0 ? `Zobraziť viac (+${Math.min(step, remaining)})` : 'Zobraziť menej';
+        btn.setAttribute('aria-expanded', remaining > 0 ? 'false' : 'true');
+    };
+    btn.onclick = () => {
+        if (shown < items.length) {
+            shown += step;
+            update();
+        } else {
+            // Collapsing shortens the page above the button: keep the button where the reader is.
+            const before = btn.getBoundingClientRect().top;
+            shown = initial;
+            update();
+            window.scrollBy(0, btn.getBoundingClientRect().top - before);
+        }
+    };
+    update();
+}
+
 function renderHighlightsPage() {
     const playedMatches = matchResults.filter(isPlayedMatch);
     const lastPlayedMatch = playedMatches.length > 0 ? playedMatches[playedMatches.length - 1] : null;
@@ -3113,6 +3161,7 @@ function renderHighlightsPage() {
                 emptyMessage: 'V tomto kole zatiaľ nie je dostupná efektivita dvojhier ani štvorhier.'
             });
             upsetDiv.innerHTML = setEmptyStateHtml('V tomto kole zatiaľ nie sú zaznamenané prekvapenia.');
+            [topMatchesWeekContainer, upsetDiv, gainList, effectivenessList].forEach(el => attachShowMore(el));
             updateRoundNavButtons(null);
             return;
         }
@@ -3147,25 +3196,21 @@ function renderHighlightsPage() {
             return { match: g, avgRating: (ratingA + ratingB) / 2, ratingA, ratingB };
         }).sort((a, b) => b.avgRating - a.avgRating);
 
-        const topSingles = rankedSingles.slice(0, 5);
-        if (topSingles.length > 0) {
-            let html = '';
-            topSingles.forEach((item, idx) => {
-                const m = item.match;
-                html += `<div class="upset-card top-match-card">
-                    <div class="upset-label">#${idx + 1} dvojhra kola</div>
-                    <div class="upset-match"><div class="upset-player">${highlightMyName(m.player_a)}<div class="upset-team">${m.player_a_team || 'N/A'}</div><div class="highlights-player-rating">Rating: ${item.ratingA.toFixed(1)}</div></div>
-                    <div class="upset-score">${m.score_a}:${m.score_b}</div>
-                    <div class="upset-player">${highlightMyName(m.player_b)}<div class="upset-team">${m.player_b_team || 'N/A'}</div><div class="highlights-player-rating">Rating: ${item.ratingB.toFixed(1)}</div></div></div>
-                    <div class="highlights-submeta">Priemerný rating pred zápasom: ${item.avgRating.toFixed(1)}</div>
-                </div>`;
-            });
-            topMatchesWeekContainer.innerHTML = html;
+        if (rankedSingles.length > 0) {
+            topMatchesWeekContainer.innerHTML = rankedSingles.map((item, idx) => renderHighlightMatchRow({
+                rank: idx + 1,
+                a: { name: item.match.player_a, team: item.match.player_a_team, rating: item.ratingA },
+                b: { name: item.match.player_b, team: item.match.player_b_team, rating: item.ratingB },
+                score: `${item.match.score_a}:${item.match.score_b}`,
+                metric: `Ø ${Math.round(item.avgRating)}`,
+                metricTitle: `Priemerný rating pred zápasom: ${item.avgRating.toFixed(1)}`
+            })).join('');
         } else {
             topMatchesWeekContainer.innerHTML = setEmptyStateHtml('V tomto kole nie sú odohrané dvojhry.');
         }
+        attachShowMore(topMatchesWeekContainer);
 
-        const topMatch = topSingles[0] || null;
+        const topMatch = rankedSingles[0] || null;
         if (topMatch) {
             const m = topMatch.match;
             topMatchCardBack.innerHTML = `${m.player_a} (${m.player_a_team || 'N/A'}) vs ${m.player_b} (${m.player_b_team || 'N/A'})<br>Výsledok: ${m.score_a}:${m.score_b}`;
@@ -3173,7 +3218,7 @@ function renderHighlightsPage() {
             topMatchCardBack.innerHTML = 'V tomto kole nie je odohraná žiadna dvojhra.';
         }
 
-        const topPerformers = Object.values(players).filter(p => p.roundGain > 0).sort((a, b) => b.roundGain - a.roundGain).slice(0, 10);
+        const topPerformers = Object.values(players).filter(p => p.roundGain > 0).sort((a, b) => b.roundGain - a.roundGain);
         if (topPerformers.length === 0) {
             gainList.innerHTML = `<li class="highlights-empty-state">V tomto kole zatiaľ nikto nezískal kladný rating.</li>`;
             topPerformanceCardBack.innerHTML = 'V tomto kole zatiaľ nikto nezískal kladný rating.';
@@ -3187,27 +3232,31 @@ function renderHighlightsPage() {
             const tp = topPerformers[0];
             topPerformanceCardBack.innerHTML = `${tp.name} (${tp.team})<br>Zisk ratingu: +${tp.roundGain.toFixed(1)}`;
         }
+        attachShowMore(gainList);
 
         renderLatestRoundEffectivenessList(players, effectivenessList, {
+            limit: Infinity,
             emptyMessage: 'V tomto kole zatiaľ nie je dostupná efektivita dvojhier ani štvorhier.'
         });
+        attachShowMore(effectivenessList);
 
         const sortedUpsets = [...upsetsList].sort((a, b) => b.diff - a.diff);
         if (sortedUpsets.length > 0) {
-            let html = '';
-            sortedUpsets.slice(0, 5).forEach(u => {
-                html += `<div class="upset-card"><div class="upset-label">(Rating rozdiel ${Math.round(u.diff)})</div>
-                    <div class="upset-match"><div class="upset-player">${highlightMyName(u.winner)}<div class="upset-team">${u.wTeam}</div><span class="upset-rating">${u.wRate.toFixed(0)}</span></div>
-                    <div class="upset-score">${u.score}</div>
-                    <div class="upset-player">${highlightMyName(u.loser)}<div class="upset-team">${u.lTeam}</div><span class="upset-rating">${u.lRate.toFixed(0)}</span></div></div></div>`;
-            });
-            upsetDiv.innerHTML = html;
+            upsetDiv.innerHTML = sortedUpsets.map((u, idx) => renderHighlightMatchRow({
+                rank: idx + 1,
+                a: { name: u.winner, team: u.wTeam, rating: u.wRate },
+                b: { name: u.loser, team: u.lTeam, rating: u.lRate },
+                score: u.score,
+                metric: `+${Math.round(u.diff)}`,
+                metricTitle: `Rozdiel ratingov pred zápasom: ${Math.round(u.diff)}`
+            })).join('');
             const tu = sortedUpsets[0];
             topUpsetCardBack.innerHTML = `${tu.winner} (${tu.wTeam}) vs ${tu.loser} (${tu.lTeam})<br>Výsledok: ${tu.score}`;
         } else {
             upsetDiv.innerHTML = setEmptyStateHtml('V tomto kole zatiaľ nie sú zaznamenané prekvapenia.');
             topUpsetCardBack.innerHTML = 'V tomto kole zatiaľ nebolo zaznamenané prekvapenie.';
         }
+        attachShowMore(upsetDiv);
 
         const fixtures = {};
         selectedRoundMatches.forEach(g => {

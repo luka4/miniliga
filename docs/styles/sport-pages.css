@@ -250,10 +250,71 @@ body#page-highlights.sport-pages .stat-card--sets    { --card-a: #dbe3ee; }
 body#page-highlights.sport-pages :is(.stat-card--rounds, .stat-card--teams) .stat-face--front { color: #fff; }
 body#page-highlights.sport-pages :is(.stat-card--matches, .stat-card--sets) .stat-face--front { color: var(--ink); }
 
-/* Highlights: both upset lists use the same card height */
-body#page-highlights.sport-pages .highlights-col .upset-card {
-  min-height: 176px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+/* Highlights: match lists, one compact line per match (same rhythm as the player lists) */
+body#page-highlights.sport-pages .upset-list { gap: 6px; align-items: stretch; }
+body#page-highlights.sport-pages .hl-match {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 6px;
+  background: #f1f5f9;
+  color: var(--ink);
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.25s var(--ease);
 }
+body#page-highlights.sport-pages .hl-match:hover { background: var(--ink); color: #fff; transform: translateX(6px); }
+body#page-highlights.sport-pages .hl-match:hover .tp-rank { color: var(--sky); }
+body#page-highlights.sport-pages .hl-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+body#page-highlights.sport-pages .hl-side { display: flex; flex-direction: column; min-width: 0; }
+body#page-highlights.sport-pages .hl-side--b { text-align: right; }
+body#page-highlights.sport-pages .hl-name { font-size: 16px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+body#page-highlights.sport-pages .hl-meta { font-size: 14px; color: var(--ink-3); }
+body#page-highlights.sport-pages .hl-match:hover .hl-meta { color: rgba(255, 255, 255, 0.75); }
+body#page-highlights.sport-pages .hl-score {
+  padding: 6px 8px 4px;
+  background: var(--ink);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+body#page-highlights.sport-pages .hl-match:hover .hl-score { background: var(--sky); color: var(--ink); }
+body#page-highlights.sport-pages .hl-metric { min-width: 56px; text-align: center; }
+
+/* Phone: player B goes under player A, the score sits between them and the chip */
+@media (max-width: 560px) {
+  body#page-highlights.sport-pages .hl-match { gap: 10px; }
+  body#page-highlights.sport-pages .hl-pair { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  body#page-highlights.sport-pages .hl-side--a { grid-row: 1; grid-column: 1; }
+  body#page-highlights.sport-pages .hl-side--b { grid-row: 2; grid-column: 1; text-align: left; }
+  body#page-highlights.sport-pages .hl-score { grid-row: 1 / span 2; grid-column: 2; }
+  body#page-highlights.sport-pages .hl-metric { min-width: 48px; }
+}
+
+/* "Show more" under the highlights lists */
+body.sport-pages [data-show-more] > [hidden] { display: none !important; }
+body.sport-pages .show-more-btn {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 14px 8px;
+  border: 2px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+body.sport-pages .show-more-btn:hover { background: var(--ink); color: #fff; }
+body.sport-pages .show-more-btn:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
+body.sport-pages .show-more-btn[hidden] { display: none; }
