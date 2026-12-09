@@ -4905,15 +4905,18 @@ function renderRatingLineChart(p, compareP, canvasId, chartRefSetter, attempt = 
         });
     }
 
-    // Dashed line: running average rating (updates every round)
-    const addAverageLine = (series, color, name, multi) => {
+    // Dashed line: running average rating over the rounds the player actually played
+    const addAverageLine = (history, color, name, multi) => {
+        const series = buildFilledSeries(history || {}, allKeys);
         if (!series.some(v => Number.isFinite(v))) return;
-        // Running average: mean of all rounds up to and including each round
+        // Running average: mean of the played rounds up to each round; rounds the
+        // player sat out carry the previous average forward without counting
         let sum = 0, n = 0;
-        const running = series.map(v => {
-            if (!Number.isFinite(v)) return null;
-            sum += v; n++;
-            return sum / n;
+        const running = allKeys.map((k, i) => {
+            if (!Number.isFinite(series[i])) return null;
+            const v = Object.prototype.hasOwnProperty.call(history, k) ? history[k] : null;
+            if (Number.isFinite(v)) { sum += v; n++; }
+            return n > 0 ? sum / n : null;
         });
         datasets.push({
             label: multi ? `Priemer – ${name}` : 'Priemerný rating',
@@ -4929,8 +4932,8 @@ function renderRatingLineChart(p, compareP, canvasId, chartRefSetter, attempt = 
             spanGaps: true
         });
     };
-    addAverageLine(dataPoints, themePrimary, p.name, !!compareP);
-    if (compareP) addAverageLine(buildFilledSeries(compareP.history, allKeys), themeDanger, compareP.name, true);
+    addAverageLine(p.history, themePrimary, p.name, !!compareP);
+    if (compareP) addAverageLine(compareP.history, themeDanger, compareP.name, true);
 
     const extraDatasets = typeof options.getExtraDatasets === 'function'
         ? options.getExtraDatasets({allKeys, labels, buildFilledSeries})
@@ -10622,13 +10625,14 @@ function renderH2HPage() {
             data: series(p), hidden: !chartShow.rating, borderColor: color, backgroundColor: color, borderWidth: 3, tension: 0.15,
             pointRadius: radii, pointHoverRadius: 6, pointBackgroundColor: '#2c3e63', pointBorderColor: '#fff', pointBorderWidth: 2
         });
-        // Dashed line: player's running average rating (updates every round)
+        // Dashed line: player's running average rating over the rounds they played;
+        // rounds the player sat out carry the previous average forward without counting
         const avgDataset = (p, color) => {
             let sum = 0, n = 0;
-            const running = series(p).map(v => {
-                if (!Number.isFinite(v)) return null;
-                sum += v; n++;
-                return sum / n;
+            const running = keys.map(k => {
+                const v = p.history[k];
+                if (Number.isFinite(v)) { sum += v; n++; }
+                return n > 0 ? sum / n : null;
             });
             const nm = splitPlayerName(p.name).last ? titleCaseName(splitPlayerName(p.name).last) : p.name;
             return {
