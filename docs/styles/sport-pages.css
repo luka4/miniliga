@@ -52,7 +52,7 @@ body.sport-pages :is(.section-subtitle, .welcome-text, .whatif-preview-desc, .si
 }
 
 /* Inner items: tone step instead of lines */
-body.sport-pages :is(.lineup-card, .core-stat, .record-card, .derived-stat-item, .sim-section, .whatif-preview, .compare-result, .rating-box, .next-match-item, .sim-section-mini, .whatif-scenario, .whatif-scenario-mini, .score-row, .score-row-mini, .team-rating-info, .match-prediction-section, .lineup-player, .compare-match-item, .stat-row, .upset-card, .stat-card:not([data-flip-card])) {
+body.sport-pages :is(.lineup-card, .core-stat, .record-card, .derived-stat-item, .sim-section, .whatif-preview, .compare-result, .rating-box, .next-match-item, .sim-section-mini, .whatif-scenario, .whatif-scenario-mini, .score-row, .score-row-mini, .team-rating-info, .match-prediction-section, .lineup-player, .compare-match-item, .stat-row, .stat-card:not([data-flip-card])) {
   background: #f1f5f9;
   border: 0 !important;
   color: var(--ink);
@@ -319,8 +319,8 @@ body.sport-pages .show-more-btn:hover { background: var(--ink); color: #fff; }
 body.sport-pages .show-more-btn:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
 body.sport-pages .show-more-btn[hidden] { display: none !important; }
 /* Desktop: one button under each pair of columns; phone (stacked lists): one under each list */
-body.sport-pages .show-more-btn--group { display: none; }
-@media (min-width: 801px) {
-  body.sport-pages .show-more-btn--group { display: block; }
-  body.sport-pages .show-more-btn--single { display: none; }
+body.sport-pages .show-more-btn--single { display: none; }
+@media (max-width: 800px) {
+  body.sport-pages .show-more-btn--group { display: none; }
+  body.sport-pages .show-more-btn--single { display: block; }
 }

@@ -2765,7 +2765,7 @@ function renderHomePage() {
         if (p.roundGain <= 0) return;
         const li = document.createElement('li');
         li.className = 'top-player-row';
-        li.innerHTML = `<div class="tp-rank">${index + 1}</div><div class="tp-name">${highlightMyName(p.name)} <span class="tp-team">(${p.team})</span></div><div class="tp-gain">+${p.roundGain.toFixed(1)}</div>`;
+        li.innerHTML = `<div class="tp-rank">${index + 1}</div><div class="tp-name">${highlightMyName(p.name)} <span class="tp-team">(${escapeHtml(p.team)})</span></div><div class="tp-gain">+${p.roundGain.toFixed(1)}</div>`;
         gainList.appendChild(li);
     });
     renderLatestRoundEffectivenessList(players, 'topEffectivenessList', {
@@ -2997,13 +2997,17 @@ function createShowMore(lists, { initial = 5, step = 10, groupAfter = null } = {
     };
     const singleBtns = new Map(lists.map(l => {
         const btn = makeBtn('single', [l]);
+        btn.setAttribute('aria-controls', l.id);
         l.setAttribute('data-show-more', '');
-        l.after(btn);
+        // After the list's caption, if it has one, so the caption stays next to its list.
+        const caption = l.nextElementSibling;
+        (caption && caption.matches('.section-description') ? caption : l).after(btn);
         return [l, btn];
     }));
     let groupBtn = null;
     if (groupAfter) {
         groupBtn = makeBtn('group', lists);
+        groupBtn.setAttribute('aria-controls', lists.map(l => l.id).join(' '));
         groupAfter.after(groupBtn);
     }
     const update = () => {
@@ -3234,7 +3238,7 @@ function renderHighlightsPage() {
         const topMatch = rankedSingles[0] || null;
         if (topMatch) {
             const m = topMatch.match;
-            topMatchCardBack.innerHTML = `${m.player_a} (${m.player_a_team || 'N/A'}) vs ${m.player_b} (${m.player_b_team || 'N/A'})<br>Výsledok: ${m.score_a}:${m.score_b}`;
+            topMatchCardBack.innerHTML = `${escapeHtml(m.player_a)} (${escapeHtml(m.player_a_team || 'N/A')}) vs ${escapeHtml(m.player_b)} (${escapeHtml(m.player_b_team || 'N/A')})<br>Výsledok: ${escapeHtml(`${m.score_a}:${m.score_b}`)}`;
         } else {
             topMatchCardBack.innerHTML = 'V tomto kole nie je odohraná žiadna dvojhra.';
         }
@@ -3247,11 +3251,11 @@ function renderHighlightsPage() {
             topPerformers.forEach((p, index) => {
                 const li = document.createElement('li');
                 li.className = 'top-player-row';
-                li.innerHTML = `<div class="tp-rank">${index + 1}</div><div class="tp-name">${highlightMyName(p.name)} <span class="tp-team">(${p.team})</span></div><div class="tp-gain">+${p.roundGain.toFixed(1)}</div>`;
+                li.innerHTML = `<div class="tp-rank">${index + 1}</div><div class="tp-name">${highlightMyName(p.name)} <span class="tp-team">(${escapeHtml(p.team)})</span></div><div class="tp-gain">+${p.roundGain.toFixed(1)}</div>`;
                 gainList.appendChild(li);
             });
             const tp = topPerformers[0];
-            topPerformanceCardBack.innerHTML = `${tp.name} (${tp.team})<br>Zisk ratingu: +${tp.roundGain.toFixed(1)}`;
+            topPerformanceCardBack.innerHTML = `${escapeHtml(tp.name)} (${escapeHtml(tp.team)})<br>Zisk ratingu: +${tp.roundGain.toFixed(1)}`;
         }
 
         renderLatestRoundEffectivenessList(players, effectivenessList, {
@@ -3270,7 +3274,7 @@ function renderHighlightsPage() {
                 metricTitle: `Rozdiel ratingov pred zápasom: ${Math.round(u.diff)}`
             })).join('');
             const tu = sortedUpsets[0];
-            topUpsetCardBack.innerHTML = `${tu.winner} (${tu.wTeam}) vs ${tu.loser} (${tu.lTeam})<br>Výsledok: ${tu.score}`;
+            topUpsetCardBack.innerHTML = `${escapeHtml(tu.winner)} (${escapeHtml(tu.wTeam)}) vs ${escapeHtml(tu.loser)} (${escapeHtml(tu.lTeam)})<br>Výsledok: ${escapeHtml(tu.score)}`;
         } else {
             upsetDiv.innerHTML = setEmptyStateHtml('V tomto kole zatiaľ nie sú zaznamenané prekvapenia.');
             topUpsetCardBack.innerHTML = 'V tomto kole zatiaľ nebolo zaznamenané prekvapenie.';
