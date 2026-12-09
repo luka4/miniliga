@@ -6676,7 +6676,36 @@ function renderTablePage() {
 
     const viewState = {
         mergedEnabled: true,
-        mergeSeasonGroups: []
+        mergeSeasonGroups: [],
+        // Seasons listed in Config "Tables to hide" (B5). Their tables stay hidden
+        // until the season has at least one played match. Only affects this page.
+        hideTableSeasons: []
+    };
+
+    const loadHiddenTablesConfig = async () => {
+        if (typeof GoogleSheetsLoader === 'undefined') return [];
+        try {
+            const value = await GoogleSheetsLoader.fetchCell({
+                sheetName: 'Config',
+                cell: 'B5',
+                cache: false
+            });
+            return String(value || '').split(/[,|]/).map(s => s.trim()).filter(Boolean);
+        } catch (e) {
+            console.error('Failed to load hidden tables config:', e);
+            return [];
+        }
+    };
+
+    // Config seasons that have no played match yet.
+    const getHiddenSeasons = () => {
+        const wanted = new Set(viewState.hideTableSeasons);
+        if (wanted.size === 0) return new Set();
+        const started = new Set();
+        (matchResults || []).forEach(m => {
+            if (wanted.has(m.season || '') && isPlayedMatch(m)) started.add(m.season);
+        });
+        return new Set([...wanted].filter(s => !started.has(s)));
     };
 
     const setViewToggleLabel = () => {
@@ -6686,7 +6715,12 @@ function renderTablePage() {
 
     const rerender = () => {
         container.innerHTML = '';
-        const defs = buildTableDefinitions(matchResults, viewState.mergeSeasonGroups, viewState.mergedEnabled);
+        const hidden = getHiddenSeasons();
+        const visibleMatches = hidden.size
+            ? (matchResults || []).filter(m => !hidden.has(m.season || ''))
+            : matchResults;
+        const mergeGroups = viewState.mergeSeasonGroups.map(g => g.filter(s => !hidden.has(s.trim())));
+        const defs = buildTableDefinitions(visibleMatches, mergeGroups, viewState.mergedEnabled);
         defs.forEach(renderTableBlock);
     };
 
@@ -6703,8 +6737,9 @@ function renderTablePage() {
         viewToggle.dataset.bound = '1';
     }
 
-    loadMergedSeasonConfig().then(groups => {
+    Promise.all([loadMergedSeasonConfig(), loadHiddenTablesConfig()]).then(([groups, hideSeasons]) => {
         viewState.mergeSeasonGroups = groups;
+        viewState.hideTableSeasons = hideSeasons;
         rerender();
     });
 }
