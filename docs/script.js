@@ -6653,7 +6653,9 @@ function renderTablePage() {
                 else if (i === 1) podiumClass = 'silver';
                 else if (i === 2) podiumClass = 'bronze';
             }
-            tr.className = `main-row ${podiumClass}`;
+            // Merged view: shade the bottom half (places 9-16), like the official autrin.sk table.
+            const lowerHalf = viewState.mergedEnabled && sortedTeams.length > 8 && i >= 8;
+            tr.className = `main-row ${podiumClass}${lowerHalf ? ' lower-half' : ''}`;
             tr.innerHTML = `<td class="col-pos">${i + 1}.</td><td>${t.name} <span class="expand-icon">▼</span></td><td>${t.matches}</td><td>${t.wins}</td><td>${t.draws}</td><td>${t.losses}</td><td class="col-score">${t.scoreFor}:${t.scoreAgainst}</td><td class="col-pts">${t.points}</td><td class="col-avg">${t.avgRating.toFixed(1)}</td>`;
             const detailsRow = document.createElement('tr');
             detailsRow.className = 'detail-row';

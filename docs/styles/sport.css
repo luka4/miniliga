@@ -572,6 +572,8 @@ body.sport .results-filter-btn--clear:hover { background: var(--ink-3); opacity:
 #page-table .main-row.gold td { background: var(--sky); }
 #page-table .main-row.silver td { background: #a9cdfa; }
 #page-table .main-row.bronze td { background: #d3e5fc; }
+#page-table .main-row.lower-half td { background: #dde1e6; }
+#page-table .main-row.lower-half:nth-child(4n+3) td { background: #e7eaee; }
 #page-table .main-row:hover td { background: var(--ink); color: #fff; }
 
 #page-table th.col-pos { color: #fff; }
