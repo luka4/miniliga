@@ -4,7 +4,6 @@
 // 1. GLOBAL CONSTANTS & CONFIG
 // ============================================================
 const INITIAL_RATING = 100;
-const INITIAL_RATING_4_LIGA = 150;
 const K_FACTOR_STAGES = {1: 30, 2: 26, 3: 22, 4: 18, 5: 14, default: 10};
 // A player who has not played in this many consecutive played rounds of the current season is inactive
 // (grey, sorted last in the rating table, not eligible for the "Top of World" badge).
@@ -1144,9 +1143,6 @@ function canonicalTeamName(teamName) {
 }
 
 function seasonRostersAvailable() {
-    // 4. liga is a different competition with its own teams - the miniliga
-    // rosters must not be applied to it.
-    if (localStorage.getItem('show_4_lliga') === 'true') return false;
     return !!(window.SeasonRosters && window.SeasonRosters.hasData());
 }
 
@@ -1375,7 +1371,9 @@ function getFormerTeamPlayers(playerArr, teamName, season = undefined) {
 }
 
 // Get player rating before a specific match
-function getPlayerRatingBeforeMatch(playerName, matchRound, matchSeason, playersData) {
+// `matchDate` (optional): the match's date. Used when the player has no game in that round yet,
+// e.g. a rescheduled match not played yet: then the rating after their last game before that date counts.
+function getPlayerRatingBeforeMatch(playerName, matchRound, matchSeason, playersData, matchDate = null) {
     const players = playersData || {};
     const player = players[playerName];
     if (!player) return INITIAL_RATING;
@@ -1392,6 +1390,15 @@ function getPlayerRatingBeforeMatch(playerName, matchRound, matchSeason, players
         if (firstMatch.rating_after !== undefined && firstMatch.delta_own !== undefined) {
             return firstMatch.rating_after - firstMatch.delta_own;
         }
+    }
+
+    const dateKey = getMatchDateSortKey(matchDate);
+    if (dateKey) {
+        const details = player.matchDetails || [];
+        for (let i = details.length - 1; i >= 0; i--) {
+            if (details[i].sort_key && details[i].sort_key < dateKey) return details[i].rating_after;
+        }
+        if (details.length === 0 || details.every(md => md.sort_key)) return INITIAL_RATING;
     }
 
     // If not found in matchDetails, try to use history
@@ -1425,10 +1432,17 @@ function getSortedHistory(history) {
 }
 
 // Get number of matches played before a specific match
-function getPlayerMatchesBeforeMatch(playerName, matchRound, matchSeason, playersData) {
+// Games are counted in the order they were rated (by date), see getPlayerRatingBeforeMatch.
+function getPlayerMatchesBeforeMatch(playerName, matchRound, matchSeason, playersData, matchDate = null) {
     const players = playersData || {};
     const player = players[playerName];
     if (!player) return 0;
+
+    const details = player.matchDetails || [];
+    const matchesInRound = getMatchDetailsIndex(details).byRound.get(getMatchRoundId({season: matchSeason, round: matchRound})) || [];
+    if (matchesInRound.length > 0) return details.indexOf(matchesInRound[0]);
+    const dateKey = getMatchDateSortKey(matchDate);
+    if (dateKey && details.every(md => md.sort_key)) return details.filter(md => md.sort_key < dateKey).length;
 
     const roundOrder = getRoundOrderFromStr(matchRound);
     const seasonOrder = getSeasonOrder(matchSeason);
@@ -1731,6 +1745,52 @@ function buildRoundsIndex(matches) {
     return rounds;
 }
 
+// "YYYY-MM-DD" (zero-padded) day of a match date, for ordering matches in time; null if the date
+// can't be read. Accepts "YYYY-MM-DD ..." and "DD.MM.YYYY ...". The time of day is left out on
+// purpose: a player plays one team match per evening, and the file order of one day is kept.
+function getMatchDateSortKey(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return null;
+    const pad = (x) => String(parseInt(x, 10)).padStart(2, '0');
+    let m = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/);
+    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    m = str.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)/);
+    if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+    return null;
+}
+
+// Matches in the order ratings are computed: by day played. Rows of the same day keep their file
+// order (the games of a team match stay in order). A row without a readable date takes the day of
+// the row before it, so it stays where it is in the file. Returns [{match, sortKey}].
+// A rescheduled match (e.g. a round 14 match played after round 15) is therefore rated when it was played.
+function orderMatchesByDate(matches) {
+    let prevKey = '';
+    return (matches || [])
+        .map((match, index) => {
+            const key = getMatchDateSortKey(match.date);
+            if (key) prevKey = key;
+            return {match, index, sortKey: key || prevKey};
+        })
+        .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.index - b.index))
+        .map(({match, sortKey}) => ({match, sortKey}));
+}
+
+// Latest played round: the round whose first played match is the latest (ties: the one listed later).
+// A single rescheduled match played late doesn't make its older round the latest one.
+function getLatestPlayedRoundId(playedMatches) {
+    const firstKeyByRound = new Map();
+    orderMatchesByDate(playedMatches).forEach(({match, sortKey}) => {
+        const id = getMatchRoundId(match);
+        if (!firstKeyByRound.has(id)) firstKeyByRound.set(id, sortKey);
+    });
+    let latestId = null;
+    let latestKey = null;
+    firstKeyByRound.forEach((key, id) => {
+        if (latestKey === null || key >= latestKey) { latestId = id; latestKey = key; }
+    });
+    return latestId;
+}
+
 function getThisWeekRoundId(matches, today = new Date()) {
     const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const bestById = {};
@@ -1813,23 +1873,47 @@ function replayAllMatches() {
     const roundStats = new Map(); // roundId -> {gains: Map(name -> gain), effectivenessEntries: Map(name -> entries[]), upsets: []}
     let totalSets = 0;
 
-    // We only process PLAYED matches for ratings and stats
+    // We only process PLAYED matches for ratings and stats, in the order they were played
+    // (by date), not by round: a rescheduled match is rated after the matches played before it.
     const playedMatches = matchResults.filter(isPlayedMatch);
+    const orderedMatches = orderMatchesByDate(playedMatches);
 
-    // Find the latest played round name
-    const lastMatch = playedMatches.length > 0 ? playedMatches[playedMatches.length - 1] : null;
-    const latestRoundId = lastMatch ? getMatchRoundId(lastMatch) : null;
+    // Find the latest played round
+    const latestRoundId = getLatestPlayedRoundId(playedMatches);
     // We keep latestRoundName for legacy display strings, but logic should use ID
-    const latestRoundName = lastMatch ? lastMatch.round : "";
+    const latestRoundMatch = latestRoundId ? playedMatches.find(m => getMatchRoundId(m) === latestRoundId) : null;
+    const latestRoundName = latestRoundMatch ? latestRoundMatch.round : "";
 
-    const initPlayer = (nameRaw, teamName, matchGroup = '') => {
+    // `history` holds one rating per round (rating after the player's matches of that round).
+    // A match played after a later round of the same season (rescheduled) is booked under that
+    // later round, so the per-round values stay in time order. Name -> {season, roundOrder, key}.
+    const lastHistoryRound = new Map();
+    const getHistoryKeyFor = (name, match) => {
+        const roundOrder = getRoundOrderFromStr(match.round);
+        const season = match.season || null;
+        const last = lastHistoryRound.get(name);
+        if (last && last.season === season && last.roundOrder > roundOrder) return last.key;
+        const sDisp = match.season ? ` (${match.season})` : '';
+        const key = `${getSeasonOrder(match.season)}-${String(roundOrder).padStart(4, '0')}|${match.round}${sDisp}`;
+        lastHistoryRound.set(name, {season, roundOrder, key});
+        return key;
+    };
+
+    // "Last played" round: a rescheduled match of an earlier round doesn't move it back.
+    const setLastPlayed = (target, match) => {
+        if (target.lastPlayed !== 'N/A' && (target.lastPlayedSeason || null) === (match.season || null)
+            && getRoundOrderFromStr(target.lastPlayed) > getRoundOrderFromStr(match.round)) return;
+        target.lastPlayed = match.round;
+        target.lastPlayedSeason = match.season || null;
+    };
+
+    const initPlayer = (nameRaw, teamName) => {
         const name = nameRaw.trim();
         // Skip creating player for WO
         if (name === 'WO') return null;
 
         if (!players[name]) {
-            const is4Liga = String(matchGroup || '').trim().toLowerCase() === '4 liga';
-            const initialRating = is4Liga ? INITIAL_RATING_4_LIGA : INITIAL_RATING;
+            const initialRating = INITIAL_RATING;
             players[name] = {
                 name: name, rating: initialRating,
                 matches: 0, wins: 0, losses: 0,
@@ -1848,7 +1932,7 @@ function replayAllMatches() {
         return players[name];
     };
 
-    playedMatches.forEach(match => {
+    orderedMatches.forEach(({match, sortKey}) => {
         const roundId = getMatchRoundId(match);
         roundsSet.add(roundId);
         const scoreA = parseInt(match.score_a);
@@ -1863,21 +1947,20 @@ function replayAllMatches() {
         // If any player is WO, do not process for ratings
         if (pNamesA.includes('WO') || pNamesB.includes('WO')) return;
 
-        pNamesA.forEach(n => initPlayer(n, match.player_a_team, match.group));
-        pNamesB.forEach(n => initPlayer(n, match.player_b_team, match.group));
+        pNamesA.forEach(n => initPlayer(n, match.player_a_team));
+        pNamesB.forEach(n => initPlayer(n, match.player_b_team));
 
         const getR = (name) => players[name].rating;
 
         // --- FIXED LOGIC START ---
         // 1. Increment Counters & Set Last Played FIRST
         // This ensures we can calculate the K-factor for the *current* match index correctly later.
-        if (isDoubles) {
-            pNamesA.forEach(n => { players[n].dMatches++; players[n].lastPlayed = match.round; players[n].lastPlayedSeason = match.season || null; const sb = getSeasonBucket(players[n], match.season); sb.dMatches++; sb.lastPlayed = match.round; sb.lastPlayedSeason = match.season || null; });
-            pNamesB.forEach(n => { players[n].dMatches++; players[n].lastPlayed = match.round; players[n].lastPlayedSeason = match.season || null; const sb = getSeasonBucket(players[n], match.season); sb.dMatches++; sb.lastPlayed = match.round; sb.lastPlayedSeason = match.season || null; });
-        } else {
-            pNamesA.forEach(n => { players[n].matches++; players[n].lastPlayed = match.round; players[n].lastPlayedSeason = match.season || null; const sb = getSeasonBucket(players[n], match.season); sb.matches++; sb.lastPlayed = match.round; sb.lastPlayedSeason = match.season || null; });
-            pNamesB.forEach(n => { players[n].matches++; players[n].lastPlayed = match.round; players[n].lastPlayedSeason = match.season || null; const sb = getSeasonBucket(players[n], match.season); sb.matches++; sb.lastPlayed = match.round; sb.lastPlayedSeason = match.season || null; });
-        }
+        [...pNamesA, ...pNamesB].forEach(n => {
+            const sb = getSeasonBucket(players[n], match.season);
+            if (isDoubles) { players[n].dMatches++; sb.dMatches++; } else { players[n].matches++; sb.matches++; }
+            setLastPlayed(players[n], match);
+            setLastPlayed(sb, match);
+        });
 
         // 2. Calculate Team Ratings (Average for Doubles, Single for Singles)
         let Ra, Rb;
@@ -1920,15 +2003,12 @@ function replayAllMatches() {
         }
         // --- FIXED LOGIC END ---
 
-        const roundOrder = getRoundOrderFromStr(match.round);
-        const sOrder = getSeasonOrder(match.season);
-        const sDisp = match.season ? ` (${match.season})` : '';
-        const historyKey = `${sOrder}-${String(roundOrder).padStart(4, '0')}|${match.round}${sDisp}`;
         if (!roundStats.has(roundId)) roundStats.set(roundId, {gains: new Map(), effectivenessEntries: new Map(), upsets: []});
         const round = roundStats.get(roundId);
         const addEffectivenessEntry = (name, entry) => {
             const player = players[name];
             if (!player) return;
+            const historyKey = getHistoryKeyFor(name, match);
             if (!player.effectivenessHistoryEntries[historyKey]) player.effectivenessHistoryEntries[historyKey] = [];
             player.effectivenessHistoryEntries[historyKey].push(entry);
             if (!round.effectivenessEntries.has(name)) round.effectivenessEntries.set(name, []);
@@ -2013,12 +2093,7 @@ function replayAllMatches() {
                 p.rating += deltaOwn;
                 round.gains.set(name, (round.gains.get(name) || 0) + deltaOwn);
 
-                const roundOrder = getRoundOrderFromStr(match.round);
-                const sOrder = getSeasonOrder(match.season);
-                const sDisp = match.season ? ` (${match.season})` : '';
-                const historyKey = `${sOrder}-${String(roundOrder).padStart(4, '0')}|${match.round}${sDisp}`;
-
-                p.history[historyKey] = p.rating;
+                p.history[getHistoryKeyFor(name, match)] = p.rating;
 
                 p.maxRating = Math.max(p.rating, p.maxRating);
                 p.minRating = Math.min(p.rating, p.minRating);
@@ -2038,6 +2113,7 @@ function replayAllMatches() {
 
                 p.matchDetails.push({
                     date: match.date || match.round,
+                    sort_key: sortKey, // order key of the match in time (see orderMatchesByDate)
                     round: match.round,
                     season: match.season || null,
                     opponent: opponentName,
@@ -2704,8 +2780,7 @@ function renderHomePage() {
     // Prefer a round that has any match scheduled in the same ISO week as today.
     // Fallback to the existing "latest played round" logic.
     // Calculate this FIRST so we can pass it to processData for correct round stats
-    const lastPlayedMatch = playedMatches.length > 0 ? playedMatches[playedMatches.length - 1] : null;
-    const latestRoundId = lastPlayedMatch ? getMatchRoundId(lastPlayedMatch) : null;
+    const latestRoundId = getLatestPlayedRoundId(playedMatches);
     const thisWeekRoundId = getThisWeekRoundId(matchResults, new Date());
     const currentRoundId = thisWeekRoundId || latestRoundId;
     
@@ -2838,8 +2913,15 @@ function renderHomePage() {
     const futureMatches = matchResults.filter(m => !isPlayedMatch(m) && getMatchRoundId(m) !== currentRoundId);
 
     if (futureMatches.length > 0) {
-        const uniqueFutureIds = [...new Set(futureMatches.map(m => getMatchRoundId(m)))];
-        const nextRoundId = uniqueFutureIds[0];
+        // Next round = the first round after the current one that still has unplayed matches.
+        // A leftover (rescheduled) match of an earlier round doesn't count as the next round;
+        // only if no later round has any, the earliest leftover round is shown.
+        const futureRounds = Object.values(buildRoundsIndex(futureMatches)).sort((a, b) =>
+            (a.seasonOrder - b.seasonOrder) || (a.roundSortValue - b.roundSortValue));
+        const currentRound = currentRoundId ? buildRoundsIndex(matchResults)[currentRoundId] : null;
+        const isAfterCurrent = (r) => !currentRound || r.seasonOrder > currentRound.seasonOrder
+            || (r.seasonOrder === currentRound.seasonOrder && r.roundSortValue > currentRound.roundSortValue);
+        const nextRoundId = (futureRounds.find(isAfterCurrent) || futureRounds[0]).id;
         const nextRoundMatches = futureMatches.filter(m => getMatchRoundId(m) === nextRoundId);
 
         const nm = nextRoundMatches[0];
@@ -3029,8 +3111,7 @@ function createShowMore(lists, { initial = 5, step = 10, groupAfter = null } = {
 
 function renderHighlightsPage() {
     const playedMatches = matchResults.filter(isPlayedMatch);
-    const lastPlayedMatch = playedMatches.length > 0 ? playedMatches[playedMatches.length - 1] : null;
-    const latestRoundId = lastPlayedMatch ? getMatchRoundId(lastPlayedMatch) : null;
+    const latestRoundId = getLatestPlayedRoundId(playedMatches);
     const thisWeekRoundId = getThisWeekRoundId(matchResults, new Date());
     const defaultRoundId = thisWeekRoundId || latestRoundId;
 
@@ -3126,7 +3207,7 @@ function renderHighlightsPage() {
             const weight = isDoublesGame(g) ? 0.5 : 1;
             const names = g.player_a_team === teamName ? splitPlayers(g.player_a) : (g.player_b_team === teamName ? splitPlayers(g.player_b) : []);
             names.forEach(name => {
-                const rating = getPlayerRatingBeforeMatch(name, roundName, seasonName, playersData);
+                const rating = getPlayerRatingBeforeMatch(name, roundName, seasonName, playersData, g.date);
                 weightedSum += rating * weight;
                 totalWeight += weight;
             });
@@ -3224,8 +3305,8 @@ function renderHighlightsPage() {
         });
 
         const rankedSingles = playedSingles.map(g => {
-            const ratingA = getPlayerRatingBeforeMatch((g.player_a || '').trim(), g.round, g.season, players);
-            const ratingB = getPlayerRatingBeforeMatch((g.player_b || '').trim(), g.round, g.season, players);
+            const ratingA = getPlayerRatingBeforeMatch((g.player_a || '').trim(), g.round, g.season, players, g.date);
+            const ratingB = getPlayerRatingBeforeMatch((g.player_b || '').trim(), g.round, g.season, players, g.date);
             return { match: g, avgRating: (ratingA + ratingB) / 2, ratingA, ratingB };
         }).sort((a, b) => b.avgRating - a.avgRating);
 
@@ -4109,11 +4190,11 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
                 if (isDoubles && playersA.length === 2) {
                     const key = `${playersA[0]}/${playersA[1]}`;
                     if (!playerDataMap.has(key)) {
-                        const rating1 = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, playersData);
-                        const rating2 = getPlayerRatingBeforeMatch(playersA[1], match.round, match.season, playersData);
+                        const rating1 = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, playersData, match.date);
+                        const rating2 = getPlayerRatingBeforeMatch(playersA[1], match.round, match.season, playersData, match.date);
                         const avgRating = (rating1 + rating2) / 2;
-                        const matches1 = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, playersData);
-                        const matches2 = getPlayerMatchesBeforeMatch(playersA[1], match.round, match.season, playersData);
+                        const matches1 = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, playersData, match.date);
+                        const matches2 = getPlayerMatchesBeforeMatch(playersA[1], match.round, match.season, playersData, match.date);
                         const totalMatches = matches1 + matches2;
                         if (totalMatches > 0) {
                             playerDataMap.set(key, { rating: avgRating, matches: totalMatches });
@@ -4122,8 +4203,8 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
                 } else if (playersA.length === 1) {
                     const key = playersA[0];
                     if (!playerDataMap.has(key)) {
-                        const rating = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, playersData);
-                        const matches = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, playersData);
+                        const rating = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, playersData, match.date);
+                        const matches = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, playersData, match.date);
                         if (matches > 0) {
                             playerDataMap.set(key, { rating, matches });
                         }
@@ -4149,11 +4230,11 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
                 if (isDoubles && playersB.length === 2) {
                     const key = `${playersB[0]}/${playersB[1]}`;
                     if (!playerDataMap.has(key)) {
-                        const rating1 = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, playersData);
-                        const rating2 = getPlayerRatingBeforeMatch(playersB[1], match.round, match.season, playersData);
+                        const rating1 = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, playersData, match.date);
+                        const rating2 = getPlayerRatingBeforeMatch(playersB[1], match.round, match.season, playersData, match.date);
                         const avgRating = (rating1 + rating2) / 2;
-                        const matches1 = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, playersData);
-                        const matches2 = getPlayerMatchesBeforeMatch(playersB[1], match.round, match.season, playersData);
+                        const matches1 = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, playersData, match.date);
+                        const matches2 = getPlayerMatchesBeforeMatch(playersB[1], match.round, match.season, playersData, match.date);
                         const totalMatches = matches1 + matches2;
                         if (totalMatches > 0) {
                             playerDataMap.set(key, { rating: avgRating, matches: totalMatches });
@@ -4162,8 +4243,8 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
                 } else if (playersB.length === 1) {
                     const key = playersB[0];
                     if (!playerDataMap.has(key)) {
-                        const rating = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, playersData);
-                        const matches = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, playersData);
+                        const rating = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, playersData, match.date);
+                        const matches = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, playersData, match.date);
                         if (matches > 0) {
                             playerDataMap.set(key, { rating, matches });
                         }
@@ -4183,8 +4264,8 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
             
             // Get ratings for each unique player
             uniquePlayersSet.forEach(playerName => {
-                const rating = getPlayerRatingBeforeMatch(playerName, match.round, match.season, playersData);
-                const matches = getPlayerMatchesBeforeMatch(playerName, match.round, match.season, playersData);
+                const rating = getPlayerRatingBeforeMatch(playerName, match.round, match.season, playersData, match.date);
+                const matches = getPlayerMatchesBeforeMatch(playerName, match.round, match.season, playersData, match.date);
                 const matchesInTeamMatch = playerMatchesInTeamMatch.get(playerName) || 0;
                 
                 // Include all players who actually played in this team match,
@@ -4213,8 +4294,8 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
         }
 
         const playersAtMatch = teamPlayers.map(p => {
-            const rating = getPlayerRatingBeforeMatch(p.name, match.round, match.season, playersData);
-            const matches = getPlayerMatchesBeforeMatch(p.name, match.round, match.season, playersData);
+            const rating = getPlayerRatingBeforeMatch(p.name, match.round, match.season, playersData, match.date);
+            const matches = getPlayerMatchesBeforeMatch(p.name, match.round, match.season, playersData, match.date);
             return { name: p.name, rating, matches };
         }).filter(p => p.matches > 0);
 
@@ -8580,7 +8661,8 @@ function renderMyTeamPage() {
                     teamB: m.player_b_team,
                     games: [],
                     round: m.round,
-                    season: m.season
+                    season: m.season,
+                    date: m.date
                 });
             }
             teamMatchesMap.get(key).games.push(m);
@@ -8635,8 +8717,8 @@ function renderMyTeamPage() {
                 const matchWeights = [];
                 
                 uniquePlayersSet.forEach(playerName => {
-                    const rating = getPlayerRatingBeforeMatch(playerName, teamMatch.round, teamMatch.season, players);
-                    const matches = getPlayerMatchesBeforeMatch(playerName, teamMatch.round, teamMatch.season, players);
+                    const rating = getPlayerRatingBeforeMatch(playerName, teamMatch.round, teamMatch.season, players, teamMatch.date);
+                    const matches = getPlayerMatchesBeforeMatch(playerName, teamMatch.round, teamMatch.season, players, teamMatch.date);
                     const matchesInTeamMatch = playerMatchesInTeamMatch.get(playerName) || 0;
                     
                     // Include players who actually played in this team match
@@ -9056,11 +9138,11 @@ function renderMyTeamPage() {
                 if (isDoubles && playersA.length === 2) {
                     const key = `${playersA[0]}/${playersA[1]}`;
                     if (!playerDataMap.has(key)) {
-                        const rating1 = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, players);
-                        const rating2 = getPlayerRatingBeforeMatch(playersA[1], match.round, match.season, players);
+                        const rating1 = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, players, match.date);
+                        const rating2 = getPlayerRatingBeforeMatch(playersA[1], match.round, match.season, players, match.date);
                         const avgRating = (rating1 + rating2) / 2;
-                        const matches1 = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, players);
-                        const matches2 = getPlayerMatchesBeforeMatch(playersA[1], match.round, match.season, players);
+                        const matches1 = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, players, match.date);
+                        const matches2 = getPlayerMatchesBeforeMatch(playersA[1], match.round, match.season, players, match.date);
                         const totalMatches = matches1 + matches2;
                         if (totalMatches > 0) {
                             playerDataMap.set(key, { rating: avgRating, matches: totalMatches });
@@ -9069,8 +9151,8 @@ function renderMyTeamPage() {
                 } else if (playersA.length === 1) {
                     const key = playersA[0];
                     if (!playerDataMap.has(key)) {
-                        const rating = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, players);
-                        const matches = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, players);
+                        const rating = getPlayerRatingBeforeMatch(playersA[0], match.round, match.season, players, match.date);
+                        const matches = getPlayerMatchesBeforeMatch(playersA[0], match.round, match.season, players, match.date);
                         if (matches > 0) {
                             playerDataMap.set(key, { rating, matches });
                         }
@@ -9097,11 +9179,11 @@ function renderMyTeamPage() {
                 if (isDoubles && playersB.length === 2) {
                     const key = `${playersB[0]}/${playersB[1]}`;
                     if (!playerDataMap.has(key)) {
-                        const rating1 = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, players);
-                        const rating2 = getPlayerRatingBeforeMatch(playersB[1], match.round, match.season, players);
+                        const rating1 = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, players, match.date);
+                        const rating2 = getPlayerRatingBeforeMatch(playersB[1], match.round, match.season, players, match.date);
                         const avgRating = (rating1 + rating2) / 2;
-                        const matches1 = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, players);
-                        const matches2 = getPlayerMatchesBeforeMatch(playersB[1], match.round, match.season, players);
+                        const matches1 = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, players, match.date);
+                        const matches2 = getPlayerMatchesBeforeMatch(playersB[1], match.round, match.season, players, match.date);
                         const totalMatches = matches1 + matches2;
                         if (totalMatches > 0) {
                             playerDataMap.set(key, { rating: avgRating, matches: totalMatches });
@@ -9110,8 +9192,8 @@ function renderMyTeamPage() {
                 } else if (playersB.length === 1) {
                     const key = playersB[0];
                     if (!playerDataMap.has(key)) {
-                        const rating = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, players);
-                        const matches = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, players);
+                        const rating = getPlayerRatingBeforeMatch(playersB[0], match.round, match.season, players, match.date);
+                        const matches = getPlayerMatchesBeforeMatch(playersB[0], match.round, match.season, players, match.date);
                         if (matches > 0) {
                             playerDataMap.set(key, { rating, matches });
                         }
@@ -9132,8 +9214,8 @@ function renderMyTeamPage() {
             
             // Get ratings for each unique player
             uniquePlayersSet.forEach(playerName => {
-                const rating = getPlayerRatingBeforeMatch(playerName, match.round, match.season, players);
-                const matches = getPlayerMatchesBeforeMatch(playerName, match.round, match.season, players);
+                const rating = getPlayerRatingBeforeMatch(playerName, match.round, match.season, players, match.date);
+                const matches = getPlayerMatchesBeforeMatch(playerName, match.round, match.season, players, match.date);
                 const matchesInTeamMatch = playerMatchesInTeamMatch.get(playerName) || 0;
                 
                 // Include all players who actually played in this team match,
@@ -9163,8 +9245,8 @@ function renderMyTeamPage() {
 
         // Calculate active rating and overall rating at the time of the match
         const playersAtMatch = teamPlayers.map(p => {
-            const rating = getPlayerRatingBeforeMatch(p.name, match.round, match.season, players);
-            const matches = getPlayerMatchesBeforeMatch(p.name, match.round, match.season, players);
+            const rating = getPlayerRatingBeforeMatch(p.name, match.round, match.season, players, match.date);
+            const matches = getPlayerMatchesBeforeMatch(p.name, match.round, match.season, players, match.date);
             return { name: p.name, rating, matches };
         }).filter(p => p.matches > 0);
 
