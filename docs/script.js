@@ -1775,30 +1775,41 @@ function orderMatchesByDate(matches) {
         .map(({match, sortKey}) => ({match, sortKey}));
 }
 
-// Latest played round: the round whose first played match is the latest (ties: the one listed later).
-// A single rescheduled match played late doesn't make its older round the latest one.
-function getLatestPlayedRoundId(playedMatches) {
-    const firstKeyByRound = new Map();
-    orderMatchesByDate(playedMatches).forEach(({match, sortKey}) => {
-        const id = getMatchRoundId(match);
-        if (!firstKeyByRound.has(id)) firstKeyByRound.set(id, sortKey);
-    });
-    let latestId = null;
-    let latestKey = null;
-    firstKeyByRound.forEach((key, id) => {
-        if (latestKey === null || key >= latestKey) { latestId = id; latestKey = key; }
-    });
-    return latestId;
+// Compares two (season, round) positions: < 0 if `a` comes first. Rounds are numbered within a season.
+function compareSeasonRound(aSeason, aRound, bSeason, bRound) {
+    return (getSeasonOrder(aSeason) - getSeasonOrder(bSeason))
+        || (getRoundSortValueFromStr(aRound) - getRoundSortValueFromStr(bRound));
 }
 
-function getThisWeekRoundId(matches, today = new Date()) {
+// Latest played round: the highest round of the newest season with a played match. Rounds with the same
+// number (e.g. "15 kolo" and "15 kolo (Dohrávky)") go by their last day played, then file order.
+// A rescheduled match of an older round played late, or an early match of a newer round, doesn't
+// change which round is the latest.
+function getLatestPlayedRoundId(playedMatches) {
+    const rounds = new Map(); // id -> {match, lastKey}
+    orderMatchesByDate(playedMatches).forEach(({match, sortKey}) => {
+        rounds.set(getMatchRoundId(match), {match, lastKey: sortKey});
+    });
+    let latest = null;
+    rounds.forEach((r, id) => {
+        const cmp = latest ? compareSeasonRound(r.match.season, r.match.round, latest.match.season, latest.match.round) : 1;
+        if (cmp > 0 || (cmp === 0 && r.lastKey >= latest.lastKey)) latest = {...r, id};
+    });
+    return latest ? latest.id : null;
+}
+
+// `minRoundId` (optional): rounds before this one are skipped, so a rescheduled match of an older
+// round played this week doesn't make that round the current one.
+function getThisWeekRoundId(matches, today = new Date(), minRoundId = null) {
     const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const bestById = {};
+    const minMatch = minRoundId ? (matches || []).find(m => getMatchRoundId(m) === minRoundId) : null;
 
     (matches || []).forEach(m => {
         const dt = parseMatchDate(m.date);
         if (!dt) return;
         if (!isSameIsoWeek(dt, t)) return;
+        if (minMatch && compareSeasonRound(m.season, m.round, minMatch.season, minMatch.round) < 0) return;
 
         const id = getMatchRoundId(m);
         const abs = Math.abs(dt.getTime() - t.getTime());
@@ -1885,24 +1896,25 @@ function replayAllMatches() {
     const latestRoundName = latestRoundMatch ? latestRoundMatch.round : "";
 
     // `history` holds one rating per round (rating after the player's matches of that round).
-    // A match played after a later round of the same season (rescheduled) is booked under that
-    // later round, so the per-round values stay in time order. Name -> {season, roundOrder, key}.
+    // A match played after a later round (rescheduled, also across seasons) is booked under that
+    // later round, so the per-round values stay in time order. Name -> {season, round, key}.
+    // Round stats (gains, effectiveness, upsets in `roundStats`) keep the match's own round.
     const lastHistoryRound = new Map();
     const getHistoryKeyFor = (name, match) => {
         const roundOrder = getRoundOrderFromStr(match.round);
         const season = match.season || null;
         const last = lastHistoryRound.get(name);
-        if (last && last.season === season && last.roundOrder > roundOrder) return last.key;
+        if (last && compareSeasonRound(last.season, last.round, season, match.round) > 0) return last.key;
         const sDisp = match.season ? ` (${match.season})` : '';
         const key = `${getSeasonOrder(match.season)}-${String(roundOrder).padStart(4, '0')}|${match.round}${sDisp}`;
-        lastHistoryRound.set(name, {season, roundOrder, key});
+        lastHistoryRound.set(name, {season, round: match.round, key});
         return key;
     };
 
     // "Last played" round: a rescheduled match of an earlier round doesn't move it back.
     const setLastPlayed = (target, match) => {
-        if (target.lastPlayed !== 'N/A' && (target.lastPlayedSeason || null) === (match.season || null)
-            && getRoundOrderFromStr(target.lastPlayed) > getRoundOrderFromStr(match.round)) return;
+        if (target.lastPlayed !== 'N/A'
+            && compareSeasonRound(target.lastPlayedSeason, target.lastPlayed, match.season, match.round) > 0) return;
         target.lastPlayed = match.round;
         target.lastPlayedSeason = match.season || null;
     };
@@ -1913,13 +1925,12 @@ function replayAllMatches() {
         if (name === 'WO') return null;
 
         if (!players[name]) {
-            const initialRating = INITIAL_RATING;
             players[name] = {
-                name: name, rating: initialRating,
+                name: name, rating: INITIAL_RATING,
                 matches: 0, wins: 0, losses: 0,
                 setsWin: 0, setsLose: 0,
                 dMatches: 0, dWins: 0, dLosses: 0, dSetsWin: 0, dSetsLose: 0,
-                maxRating: initialRating, minRating: initialRating,
+                maxRating: INITIAL_RATING, minRating: INITIAL_RATING,
                 team: teamName || 'N/A', lastPlayed: 'N/A', lastPlayedSeason: null, roundGain: 0,
                 latestRoundEffectiveness: null, latestRoundEffectivenessEntries: [],
                 effectivenessHistory: {}, effectivenessHistoryEntries: {},
@@ -2781,7 +2792,7 @@ function renderHomePage() {
     // Fallback to the existing "latest played round" logic.
     // Calculate this FIRST so we can pass it to processData for correct round stats
     const latestRoundId = getLatestPlayedRoundId(playedMatches);
-    const thisWeekRoundId = getThisWeekRoundId(matchResults, new Date());
+    const thisWeekRoundId = getThisWeekRoundId(matchResults, new Date(), latestRoundId);
     const currentRoundId = thisWeekRoundId || latestRoundId;
     
     // Process data with currentRoundId so stats are calculated for the correct round
@@ -2919,8 +2930,9 @@ function renderHomePage() {
         const futureRounds = Object.values(buildRoundsIndex(futureMatches)).sort((a, b) =>
             (a.seasonOrder - b.seasonOrder) || (a.roundSortValue - b.roundSortValue));
         const currentRound = currentRoundId ? buildRoundsIndex(matchResults)[currentRoundId] : null;
+        // Same number (e.g. "15 kolo (Dohrávky)" after "15 kolo") counts as after the current round.
         const isAfterCurrent = (r) => !currentRound || r.seasonOrder > currentRound.seasonOrder
-            || (r.seasonOrder === currentRound.seasonOrder && r.roundSortValue > currentRound.roundSortValue);
+            || (r.seasonOrder === currentRound.seasonOrder && r.roundSortValue >= currentRound.roundSortValue);
         const nextRoundId = (futureRounds.find(isAfterCurrent) || futureRounds[0]).id;
         const nextRoundMatches = futureMatches.filter(m => getMatchRoundId(m) === nextRoundId);
 
@@ -3112,7 +3124,7 @@ function createShowMore(lists, { initial = 5, step = 10, groupAfter = null } = {
 function renderHighlightsPage() {
     const playedMatches = matchResults.filter(isPlayedMatch);
     const latestRoundId = getLatestPlayedRoundId(playedMatches);
-    const thisWeekRoundId = getThisWeekRoundId(matchResults, new Date());
+    const thisWeekRoundId = getThisWeekRoundId(matchResults, new Date(), latestRoundId);
     const defaultRoundId = thisWeekRoundId || latestRoundId;
 
     // Dropdown should include only rounds with at least one played match.
@@ -5216,11 +5228,7 @@ function renderRatingPage() {
 
     // Find the latest round from all matches
     const playedMatches = (matchResults || []).filter(isPlayedMatch);
-    let latestRoundId = null;
-    if (playedMatches.length > 0) {
-        const lastMatch = playedMatches[playedMatches.length - 1];
-        latestRoundId = getMatchRoundId(lastMatch);
-    }
+    const latestRoundId = getLatestPlayedRoundId(playedMatches);
 
     // Calculate points gained/lost in latest round for each player
     sortedPlayers.forEach(p => {
