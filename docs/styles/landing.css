@@ -292,7 +292,9 @@ body:not(.loading) .pulse__tile:nth-child(4) { animation-delay: 0.39s; }
 #page-home .upset-player {
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* one line per player, so every row has the same height */
+  min-width: 0;
+  white-space: nowrap;
   align-items: baseline;
   justify-content: flex-start;
   gap: 2px 10px;
@@ -315,6 +317,15 @@ body:not(.loading) .pulse__tile:nth-child(4) { animation-delay: 0.39s; }
   text-transform: none;
   color: rgba(255, 255, 255, 0.78);
 }
+
+/* A long name + team doesn't wrap: the team name gives way first and is cut with "…" */
+#page-home .upset-team {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#page-home .upset-rating { flex-shrink: 0; }
 
 #page-home .upset-card:hover .upset-team,
 #page-home .upset-card:hover .upset-rating { color: var(--ink); }

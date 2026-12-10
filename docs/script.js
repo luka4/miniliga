@@ -2872,9 +2872,9 @@ function renderHomePage() {
         let html = '';
         upsetsList.slice(0, 5).forEach(u => {
             html += `<div class="upset-card"><div class="upset-label">(Rating rozdiel ${Math.round(u.diff)})</div>
-                <div class="upset-match"><div class="upset-player">${highlightMyName(u.winner)}<div class="upset-team">${u.wTeam}</div><span class="upset-rating">${u.wRate.toFixed(0)}</span></div>
+                <div class="upset-match"><div class="upset-player">${highlightMyName(u.winner)}<div class="upset-team" title="${escapeHtml(u.wTeam)}">${u.wTeam}</div><span class="upset-rating">${u.wRate.toFixed(0)}</span></div>
                 <div class="upset-score">${u.score}</div>
-                <div class="upset-player">${highlightMyName(u.loser)}<div class="upset-team">${u.lTeam}</div><span class="upset-rating">${u.lRate.toFixed(0)}</span></div></div></div>`;
+                <div class="upset-player">${highlightMyName(u.loser)}<div class="upset-team" title="${escapeHtml(u.lTeam)}">${u.lTeam}</div><span class="upset-rating">${u.lRate.toFixed(0)}</span></div></div></div>`;
         });
         upsetDiv.innerHTML = html;
     } else {
