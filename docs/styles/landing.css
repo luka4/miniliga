@@ -292,9 +292,12 @@ body:not(.loading) .pulse__tile:nth-child(4) { animation-delay: 0.39s; }
 #page-home .upset-player {
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-start;
+  flex-wrap: nowrap;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
   gap: 2px 10px;
   font-family: var(--font-display);
   font-size: clamp(18px, 1.7vw, 24px);
@@ -315,6 +318,10 @@ body:not(.loading) .pulse__tile:nth-child(4) { animation-delay: 0.39s; }
   text-transform: none;
   color: rgba(255, 255, 255, 0.78);
 }
+
+/* One line per row: a long team name is cut, not wrapped */
+#page-home .upset-team { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#page-home .upset-rating { flex-shrink: 0; }
 
 #page-home .upset-card:hover .upset-team,
 #page-home .upset-card:hover .upset-rating { color: var(--ink); }
