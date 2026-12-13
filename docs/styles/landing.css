@@ -449,3 +449,54 @@ body:not(.loading) .pulse__tile:nth-child(4) { animation-delay: 0.39s; }
   #latestRoundSection.is-other-round { border-style: dashed; }
   .has-round-nav .duo { display: none; }
 }
+
+/* ---------- Rescheduled (preložený) team match: red bar + flag, date in red ---------- */
+#page-home { --moved: #e5383b; }
+
+#page-home .match-row--moved {
+  position: relative;
+  background: #fde8e8;
+}
+
+/* Drawn over the row's edge (not a border), so the row's columns stay aligned with the others */
+#page-home .match-row--moved::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  background: var(--moved);
+  pointer-events: none;
+}
+
+#page-home .match-row--moved:hover { background: var(--ink); }
+
+#page-home .moved-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  padding: 4px 8px 3px;
+  background: var(--moved);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: help;
+}
+
+#page-home .match-row--moved .match-meta {
+  color: var(--moved) !important;
+  font-weight: 700;
+}
+
+#page-home .match-row--moved:hover .match-meta { color: #ff9b9d !important; }
+
+@media (max-width: 700px) {
+  /* Narrow rows: room above the team names for the flag */
+  #page-home .match-row--moved .match-summary { padding-top: 20px; }
+}

@@ -1800,6 +1800,45 @@ function getLatestPlayedRoundId(playedMatches) {
 
 // `minRoundId` (optional): rounds before this one are skipped, so a rescheduled match of an older
 // round played this week doesn't make that round the current one.
+// A team match counts as rescheduled (preložený) when it is dated in another week than most team
+// matches of its round (same season, round and group). Rebuilt if `matchResults` is replaced.
+let roundWeekIndex = null;
+const teamMatchRoundKey = (m) => `${m.season || ''}|${m.round || ''}|${(m.group || '').trim().toUpperCase()}`;
+function getRoundUsualWeekStart(m) {
+    if (!roundWeekIndex || roundWeekIndex.source !== matchResults) {
+        const fixtures = new Map(); // one date per team match
+        (matchResults || []).forEach(r => {
+            const key = `${teamMatchRoundKey(r)}|${r.player_a_team}|${r.player_b_team}`;
+            if (!fixtures.has(key)) fixtures.set(key, r);
+        });
+        const counts = new Map(); // round key -> Map(week start -> team matches)
+        fixtures.forEach(r => {
+            const dt = parseMatchDate(r.date);
+            if (!dt) return;
+            const rk = teamMatchRoundKey(r);
+            const week = startOfIsoWeek(dt).getTime();
+            if (!counts.has(rk)) counts.set(rk, new Map());
+            counts.get(rk).set(week, (counts.get(rk).get(week) || 0) + 1);
+        });
+        const usual = new Map();
+        counts.forEach((weeks, rk) => {
+            let best = null;
+            weeks.forEach((n, week) => {
+                if (!best || n > best.n || (n === best.n && week < best.week)) best = {week, n};
+            });
+            usual.set(rk, best.week);
+        });
+        roundWeekIndex = {source: matchResults, usual};
+    }
+    return roundWeekIndex.usual.get(teamMatchRoundKey(m)) ?? null;
+}
+
+function isRescheduledTeamMatch(m) {
+    const dt = parseMatchDate(m && m.date);
+    const usual = dt ? getRoundUsualWeekStart(m) : null;
+    return usual !== null && startOfIsoWeek(dt).getTime() !== usual;
+}
+
 function getThisWeekRoundId(matches, today = new Date(), minRoundId = null) {
     const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const bestById = {};
@@ -4403,11 +4442,21 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
         return 0;
     });
 
+    const markRescheduled = !!(container && container.closest && container.closest('#page-home'));
     sortedMatches.forEach(match => {
         const matchRow = document.createElement('div');
         // Add group-B class if group is B (for index.html and results.html)
         const isGroupB = match.group && match.group.trim().toUpperCase() === 'B';
         matchRow.className = 'match-row' + (isGroupB ? ' match-row--group-b' : '');
+        // Home page: a team match moved to another week than its round is marked red
+        if (markRescheduled && isRescheduledTeamMatch(match)) {
+            matchRow.classList.add('match-row--moved');
+            const tag = document.createElement('span');
+            tag.className = 'moved-tag';
+            tag.textContent = 'Preložené';
+            tag.title = `Preložený zápas: hrá sa ${match.date ? formatDateWithSlovakDay(match.date) : ''}, mimo týždňa ${match.round}`;
+            matchRow.appendChild(tag);
+        }
 
         // Check if played (at least one game is played)
         const isPlayed = match.games.some(isPlayedMatch);
@@ -4832,6 +4881,7 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
             const locStr = match.location ? match.location : '';
             if (dateStr || locStr) {
                 const metaDiv = document.createElement('div');
+                metaDiv.className = 'match-meta';
                 metaDiv.style.cssText = "text-align:center; font-size:0.75em; color:black; padding-bottom:8px; margin-top:-8px;";
                 metaDiv.innerHTML = `${dateStr}${dateStr && locStr ? ' | ' : ''}${locStr}`;
                 matchRow.appendChild(metaDiv);
