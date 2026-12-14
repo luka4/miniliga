@@ -6242,6 +6242,8 @@ function renderRatingPage() {
             // Find the same match by round, opponent, and score
             return partner.matchDetails.find(pm => 
                 pm.round === m.round && 
+                pm.season === m.season && 
+                pm.sort_key === m.sort_key && 
                 pm.opponent === m.opponent && 
                 pm.score_own === m.score_own && 
                 pm.score_opp === m.score_opp &&
@@ -6305,6 +6307,8 @@ function renderRatingPage() {
                         // Find opponent's match where they played against our team
                         const oppMatch = oppPlayer.matchDetails?.find(om => 
                             om.round === m.round && 
+                            om.season === m.season && 
+                            om.sort_key === m.sort_key && 
                             om.opponent === m.own_name_display && 
                             om.score_own === m.score_opp && 
                             om.score_opp === m.score_own &&
@@ -6377,6 +6381,8 @@ function renderRatingPage() {
                         // Find opponent's match where they played against our team
                         const oppMatch = oppPlayer.matchDetails?.find(om => 
                             om.round === m.round && 
+                            om.season === m.season && 
+                            om.sort_key === m.sort_key && 
                             om.opponent === m.own_name_display && 
                             om.score_own === m.score_opp && 
                             om.score_opp === m.score_own &&
@@ -7722,6 +7728,8 @@ function renderMyStatsPage() {
             // Find the same match by round, opponent, and score
             return partner.matchDetails.find(pm => 
                 pm.round === m.round && 
+                pm.season === m.season && 
+                pm.sort_key === m.sort_key && 
                 pm.opponent === m.opponent && 
                 pm.score_own === m.score_own && 
                 pm.score_opp === m.score_opp &&
@@ -7785,6 +7793,8 @@ function renderMyStatsPage() {
                         // Find opponent's match where they played against our team
                         const oppMatch = oppPlayer.matchDetails?.find(om => 
                             om.round === m.round && 
+                            om.season === m.season && 
+                            om.sort_key === m.sort_key && 
                             om.opponent === m.own_name_display && 
                             om.score_own === m.score_opp && 
                             om.score_opp === m.score_own &&
@@ -7857,6 +7867,8 @@ function renderMyStatsPage() {
                         // Find opponent's match where they played against our team
                         const oppMatch = oppPlayer.matchDetails?.find(om => 
                             om.round === m.round && 
+                            om.season === m.season && 
+                            om.sort_key === m.sort_key && 
                             om.opponent === m.own_name_display && 
                             om.score_own === m.score_opp && 
                             om.score_opp === m.score_own &&
