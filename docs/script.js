@@ -1240,7 +1240,7 @@ function makeRosterOnlyPlayer(name, teamName) {
         matches: 0, wins: 0, losses: 0,
         setsWin: 0, setsLose: 0,
         dMatches: 0, dWins: 0, dLosses: 0, dSetsWin: 0, dSetsLose: 0,
-        maxRating: INITIAL_RATING, minRating: INITIAL_RATING,
+        maxRating: null, minRating: INITIAL_RATING,
         team: teamName || 'N/A', lastPlayed: 'N/A', lastPlayedSeason: null, roundGain: 0,
         latestRoundEffectiveness: null, latestRoundEffectivenessEntries: [],
         effectivenessHistory: {}, effectivenessHistoryEntries: {},
@@ -1969,7 +1969,7 @@ function replayAllMatches() {
                 matches: 0, wins: 0, losses: 0,
                 setsWin: 0, setsLose: 0,
                 dMatches: 0, dWins: 0, dLosses: 0, dSetsWin: 0, dSetsLose: 0,
-                maxRating: INITIAL_RATING, minRating: INITIAL_RATING,
+                maxRating: null, minRating: INITIAL_RATING,
                 team: teamName || 'N/A', lastPlayed: 'N/A', lastPlayedSeason: null, roundGain: 0,
                 latestRoundEffectiveness: null, latestRoundEffectivenessEntries: [],
                 effectivenessHistory: {}, effectivenessHistoryEntries: {},
@@ -2145,7 +2145,9 @@ function replayAllMatches() {
 
                 p.history[getHistoryKeyFor(name, match)] = p.rating;
 
-                p.maxRating = Math.max(p.rating, p.maxRating);
+                // Max rating counts only ratings reached by gaining points, so the
+                // starting value doesn't stick as "max" for players who only lose.
+                if (deltaOwn > 0 && (p.maxRating == null || p.rating > p.maxRating)) p.maxRating = p.rating;
                 p.minRating = Math.min(p.rating, p.minRating);
 
                 const opponentName = oppNames.join(' / ');
@@ -5620,7 +5622,7 @@ function renderRatingPage() {
                 <td>${st.setsWin}:${st.setsLose}</td><td>${successMatches}</td><td>${successSets}</td>
                 <td class="border-left-thick">${st.dMatches}</td><td>${st.dWins}</td><td>${st.dLosses}</td>
                 <td class="border-left-thick">${bestWinStr}</td><td>${st.lastPlayed}${st.lastPlayedSeason ? ` (${st.lastPlayedSeason})` : ''}</td>
-                <td>${p.maxRating.toFixed(2)}</td><td>${p.minRating.toFixed(2)}</td>
+                <td>${p.maxRating != null ? p.maxRating.toFixed(2) : '–'}</td><td>${p.minRating.toFixed(2)}</td>
             `;
             tbody.appendChild(tr);
         });
