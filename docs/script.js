@@ -10685,7 +10685,7 @@ function renderH2HPage() {
     // ---- State (URL first, then sensible defaults) ---------------------------
     const params = new URLSearchParams(window.location.search);
     const state = {
-        mode: params.get('mode') === 'teams' ? 'teams' : 'players',
+        mode: params.get('mode') === 'players' ? 'players' : 'teams',
         season: params.get('season') === 'current' && currentSeasonOrder !== null ? 'current' : 'all',
         type: params.get('type') === 'doubles' ? 'doubles' : 'singles',
         pa: null, pb: null, ta: null, tb: null
