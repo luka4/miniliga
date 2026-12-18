@@ -697,3 +697,23 @@ body.has-round-nav .highlights-bottom-nav.highlights-top-nav { display: none; }
   .round-nav__label { font-size: 16px; }
   .round-nav:hover { background: var(--ink-3); }
 }
+
+/* ---------- Rescheduled (preložený) team match on schedule + highlights (same look as home) ---------- */
+#page-schedule, #page-highlights { --moved: #e5383b; }
+:is(#page-schedule, #page-highlights) .match-row--moved { position: relative; background: #fde8e8; }
+:is(#page-schedule, #page-highlights) .match-row--moved::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 6px;
+  background: var(--moved); pointer-events: none;
+}
+:is(#page-schedule, #page-highlights) .match-row--moved:hover { background: var(--ink); }
+:is(#page-schedule, #page-highlights) .moved-tag {
+  position: absolute; top: 0; left: 0; z-index: 1; padding: 4px 8px 3px;
+  background: var(--moved); color: #fff; font-family: var(--font-display);
+  font-size: 12px; font-weight: 400; line-height: 1; letter-spacing: 0.08em;
+  text-transform: uppercase; cursor: help;
+}
+:is(#page-schedule, #page-highlights) .match-row--moved .match-meta { color: var(--moved) !important; font-weight: 700; }
+:is(#page-schedule, #page-highlights) .match-row--moved:hover .match-meta { color: #ff9b9d !important; }
+@media (max-width: 700px) {
+  :is(#page-schedule, #page-highlights) .match-row--moved .match-summary { padding-top: 20px; }
+}

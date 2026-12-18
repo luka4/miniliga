@@ -4444,13 +4444,13 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
         return 0;
     });
 
-    const markRescheduled = !!(container && container.closest && container.closest('#page-home'));
+    const markRescheduled = !!(container && container.closest && container.closest('#page-home, #page-schedule, #page-highlights'));
     sortedMatches.forEach(match => {
         const matchRow = document.createElement('div');
         // Add group-B class if group is B (for index.html and results.html)
         const isGroupB = match.group && match.group.trim().toUpperCase() === 'B';
         matchRow.className = 'match-row' + (isGroupB ? ' match-row--group-b' : '');
-        // Home page: a team match moved to another week than its round is marked red
+        // Home, schedule and highlights pages: a team match moved to another week than its round is marked red
         if (markRescheduled && isRescheduledTeamMatch(match)) {
             matchRow.classList.add('match-row--moved');
             const tag = document.createElement('span');
