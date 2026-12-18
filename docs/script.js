@@ -4444,7 +4444,8 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
         return 0;
     });
 
-    const markRescheduled = !!(container && container.closest && container.closest('#page-home, #page-schedule, #page-highlights'));
+    // Checks the body id: on the schedule page `container` is still detached from the DOM here.
+    const markRescheduled = ['page-home', 'page-schedule', 'page-highlights'].includes(document.body.id);
     sortedMatches.forEach(match => {
         const matchRow = document.createElement('div');
         // Add group-B class if group is B (for index.html and results.html)
