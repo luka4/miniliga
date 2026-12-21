@@ -4451,8 +4451,12 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
         // Add group-B class if group is B (for index.html and results.html)
         const isGroupB = match.group && match.group.trim().toUpperCase() === 'B';
         matchRow.className = 'match-row' + (isGroupB ? ' match-row--group-b' : '');
+        // Check if played (at least one game is played)
+        const isPlayed = match.games.some(isPlayedMatch);
+
         // Home, schedule and highlights pages: a team match moved to another week than its round is marked red
-        if (markRescheduled && isRescheduledTeamMatch(match)) {
+        // until it is played
+        if (markRescheduled && !isPlayed && isRescheduledTeamMatch(match)) {
             matchRow.classList.add('match-row--moved');
             const tag = document.createElement('span');
             tag.className = 'moved-tag';
@@ -4460,9 +4464,6 @@ function renderMatchList(matches, container, appendToProvided, playersData = nul
             tag.title = `Preložený zápas: hrá sa ${match.date ? formatDateWithSlovakDay(match.date) : ''}, mimo týždňa ${match.round}`;
             matchRow.appendChild(tag);
         }
-
-        // Check if played (at least one game is played)
-        const isPlayed = match.games.some(isPlayedMatch);
 
         const logoA = getTeamLogoSrc(match.teamA);
         const logoB = getTeamLogoSrc(match.teamB);
