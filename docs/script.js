@@ -507,7 +507,7 @@ function getParsedHistory(history) {
             const seasonOrder = Number.parseInt(seasonStr, 10);
             const roundOrder = Number.parseInt(roundStr, 10);
             if (!Number.isFinite(seasonOrder) || !Number.isFinite(roundOrder) || !Number.isFinite(rating)) return;
-            parsed.push({seasonOrder, roundOrder, rating});
+            parsed.push({seasonOrder, roundOrder, rating, isLate: isLateHistoryKey(historyKey)});
         });
         parsedHistoryCache.set(history, parsed);
     }
@@ -537,10 +537,10 @@ function getMatchDetailsIndex(matchDetails) {
 function getPlayerRatingAtOrBeforeRound(player, targetSeasonOrder, targetRoundOrder) {
     if (!player || !player.history) return null;
     let best = null;
-    getParsedHistory(player.history).forEach(({seasonOrder, roundOrder, rating}) => {
+    getParsedHistory(player.history).forEach(({seasonOrder, roundOrder, rating, isLate}) => {
         if (seasonOrder > targetSeasonOrder) return;
         if (seasonOrder === targetSeasonOrder && roundOrder > targetRoundOrder) return;
-        if (!best || seasonOrder > best.seasonOrder || (seasonOrder === best.seasonOrder && roundOrder > best.roundOrder)) {
+        if (!best || seasonOrder > best.seasonOrder || (seasonOrder === best.seasonOrder && (roundOrder > best.roundOrder || (isLate && roundOrder === best.roundOrder)))) {
             best = {seasonOrder, roundOrder, rating};
         }
     });
@@ -1633,64 +1633,24 @@ function getRoundOrderFromStr(roundStr) {
 // Calculate team ratings for a given round (using player history)
 // `teamName` lets the roster be resolved for the season the round belongs to, so a
 // team's rating history reflects who was actually in the squad back then.
-function calculateTeamRatingsForRound(teamPlayers, round, teamName = null) {
-    const roundOrder = (typeof round.roundOrder === 'number')
-        ? round.roundOrder
-        : getRoundOrderFromStr(round.name);
+// `upToKey` (optional): last history key to count. Default: the round and the late matches played after it.
+function calculateTeamRatingsForRound(teamPlayers, round, teamName = null, upToKey = null) {
+    if (upToKey === null) upToKey = `${getHistoryKeyPrefix(round.season, round.name)}~${HISTORY_KEY_END}`;
     const squad = teamName
         ? getSeasonTeamPlayers(teamName, round.season, teamPlayers)
         : teamPlayers;
     const playersAtRound = squad.map(p => {
-        // Find the last history entry that matches this round
-        // History keys format: "20251-01|1. kolo (JAR 2025)"
-        const targetPrefix = `${round.seasonOrder}-${String(roundOrder).padStart(4, '0')}`;
-        let ratingAtRound = null;
-
-        // Get all history keys for this player
-        const historyKeys = Object.keys(p.history || {});
-        
-        // Find all history entries that match this round
-        const matchingKeys = historyKeys.filter(key => {
-            const keyParts = key.split('|');
-            if (keyParts.length < 1) return false;
-            return keyParts[0] === targetPrefix;
-        });
-
-        if (matchingKeys.length > 0) {
-            // Get the last one (after all matches in this round)
-            matchingKeys.sort();
-            const lastMatchingKey = matchingKeys[matchingKeys.length - 1];
-            ratingAtRound = p.history[lastMatchingKey];
-        } else {
-            // No history for this round, try to find the most recent before this round
-            for (let i = historyKeys.length - 1; i >= 0; i--) {
-                const key = historyKeys[i];
-                const keyParts = key.split('|');
-                if (keyParts.length < 1) continue;
-                const keyPrefix = keyParts[0];
-                const keySeasonOrder = parseInt(keyPrefix.split('-')[0]) || 0;
-                const keyRoundOrder = parseInt(keyPrefix.split('-')[1]) || 0;
-                
-                if (keySeasonOrder < round.seasonOrder || 
-                    (keySeasonOrder === round.seasonOrder && keyRoundOrder < roundOrder)) {
-                    ratingAtRound = p.history[key];
-                    break;
-                }
-            }
-        }
+        // Rating after the player's last match up to this point
+        const lastKey = Object.keys(p.history || {}).filter(key => key <= upToKey).sort().pop();
+        const ratingAtRound = lastKey === undefined ? null : p.history[lastKey];
 
         // If no history found, player hasn't played yet - exclude from calculation
         if (ratingAtRound === null) {
             return null;
         }
 
-        // Count activity (matches played) up to and including this round
-        const matchesUpToRound = p.matchDetails.filter(md => {
-            const mdSeasonOrder = getSeasonOrder(md.season);
-            const mdRoundOrder = getRoundOrderFromStr(md.round);
-            return mdSeasonOrder < round.seasonOrder || 
-                   (mdSeasonOrder === round.seasonOrder && mdRoundOrder <= roundOrder);
-        });
+        // Count activity (matches played) up to and including this point
+        const matchesUpToRound = p.matchDetails.filter(md => md.history_key <= upToKey);
         const activityAtRound = matchesUpToRound.length;
 
         return {
@@ -1773,6 +1733,25 @@ function orderMatchesByDate(matches) {
         })
         .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.index - b.index))
         .map(({match, sortKey}) => ({match, sortKey}));
+}
+
+// Keys of `player.history` (one rating per point of the rating charts); they sort in time order.
+// Normal round:   "20262-1500|15 kolo (JESEŇ 2026)"
+// Late match:     "20262-1500~20261221|14 kolo (dohrávka) (JESEŇ 2026)": a round 14 match played on
+//                 2026-12-21, after round 15. It is a point of its own right after round 15, not a round.
+const HISTORY_KEY_END = '\uffff'; // sorts after any label
+function getHistoryKeyPrefix(season, round) {
+    return `${getSeasonOrder(season)}-${String(getRoundOrderFromStr(round)).padStart(4, '0')}`;
+}
+function getRoundHistoryKey(season, round) {
+    return `${getHistoryKeyPrefix(season, round)}|${round}${season ? ` (${season})` : ''}`;
+}
+function getLateHistoryKey(afterRound, match, sortKey) {
+    const label = `${match.round} (dohrávka)${match.season ? ` (${match.season})` : ''}`;
+    return `${getHistoryKeyPrefix(afterRound.season, afterRound.round)}~${String(sortKey).replace(/\D/g, '')}|${label}`;
+}
+function isLateHistoryKey(key) {
+    return key.split('|')[0].includes('~');
 }
 
 // Compares two (season, round) positions: < 0 if `a` comes first. Rounds are numbered within a season.
@@ -1884,7 +1863,7 @@ function processData(currentRoundIdOverride = null) {
     if (processDataCache.has(cacheKey)) return processDataCache.get(cacheKey);
 
     if (!processDataBase) processDataBase = replayAllMatches();
-    const {players: basePlayers, roundsSet, totalSets, latestRoundName, latestRoundId, roundStats} = processDataBase;
+    const {players: basePlayers, roundsSet, totalSets, latestRoundName, latestRoundId, roundStats, lateMatches} = processDataBase;
 
     // Use currentRoundIdOverride if provided (for determining which round's stats to show)
     // Otherwise fall back to latestRoundId
@@ -1909,7 +1888,7 @@ function processData(currentRoundIdOverride = null) {
     });
     const upsetsList = round ? [...round.upsets] : [];
 
-    const result = {players, roundsSet, totalSets, latestRoundName, latestRoundId, upsetsList};
+    const result = {players, roundsSet, totalSets, latestRoundName, latestRoundId, upsetsList, lateMatches};
     processDataCache.set(cacheKey, result);
     return result;
 }
@@ -1934,20 +1913,39 @@ function replayAllMatches() {
     const latestRoundMatch = latestRoundId ? playedMatches.find(m => getMatchRoundId(m) === latestRoundId) : null;
     const latestRoundName = latestRoundMatch ? latestRoundMatch.round : "";
 
-    // `history` holds one rating per round (rating after the player's matches of that round).
-    // A match played after a later round (rescheduled, also across seasons) is booked under that
-    // later round, so the per-round values stay in time order. Name -> {season, round, key}.
+    // `history` holds one rating per round (rating after the player's matches of that round). A match
+    // played after a later round of the player or their team (rescheduled, also across seasons) gets
+    // its own entry right after that later round, so the values stay in time order (getLateHistoryKey).
     // Round stats (gains, effectiveness, upsets in `roundStats`) keep the match's own round.
-    const lastHistoryRound = new Map();
-    const getHistoryKeyFor = (name, match) => {
-        const roundOrder = getRoundOrderFromStr(match.round);
-        const season = match.season || null;
+    const lastHistoryRound = new Map(); // name -> {season, round, key}
+    const teamLatestRound = new Map(); // team -> {season, round, id}, latest round played so far
+    const lateMatches = new Map(); // team -> late team matches [{key, label, afterRoundId, season, round}]
+    const getHistoryKeyFor = (name, team, match, sortKey) => {
         const last = lastHistoryRound.get(name);
-        if (last && compareSeasonRound(last.season, last.round, season, match.round) > 0) return last.key;
-        const sDisp = match.season ? ` (${match.season})` : '';
-        const key = `${getSeasonOrder(match.season)}-${String(roundOrder).padStart(4, '0')}|${match.round}${sDisp}`;
-        lastHistoryRound.set(name, {season, round: match.round, key});
+        let after = {season: match.season || null, round: match.round};
+        let isLate = false;
+        [teamLatestRound.get(team), last].forEach(r => {
+            if (!r || compareSeasonRound(r.season, r.round, after.season, after.round) <= 0) return;
+            after = r;
+            isLate = true;
+        });
+        let key = isLate ? getLateHistoryKey(after, match, sortKey) : getRoundHistoryKey(match.season, match.round);
+        // More matches of the later round after the late one: keep the time order
+        if (last && isLateHistoryKey(last.key) && key < last.key) key = last.key;
+        lastHistoryRound.set(name, {season: after.season, round: after.round, key});
         return key;
+    };
+    const trackTeamRound = (team, match, sortKey) => {
+        const latest = teamLatestRound.get(team);
+        if (!latest || compareSeasonRound(match.season, match.round, latest.season, latest.round) >= 0) {
+            teamLatestRound.set(team, {season: match.season || null, round: match.round, id: getMatchRoundId(match)});
+            return;
+        }
+        const key = getLateHistoryKey(latest, match, sortKey);
+        if (!lateMatches.has(team)) lateMatches.set(team, []);
+        const list = lateMatches.get(team);
+        if (list.some(l => l.key === key)) return;
+        list.push({key, label: key.split('|')[1], afterRoundId: latest.id, season: match.season, round: match.round});
     };
 
     // "Last played" round: a rescheduled match of an earlier round doesn't move it back.
@@ -1993,6 +1991,9 @@ function replayAllMatches() {
 
         const pNamesA = match.player_a.split('/').map(n => n.trim());
         const pNamesB = match.player_b.split('/').map(n => n.trim());
+
+        trackTeamRound(match.player_a_team, match, sortKey);
+        trackTeamRound(match.player_b_team, match, sortKey);
 
         // If any player is WO, do not process for ratings
         if (pNamesA.includes('WO') || pNamesB.includes('WO')) return;
@@ -2055,18 +2056,18 @@ function replayAllMatches() {
 
         if (!roundStats.has(roundId)) roundStats.set(roundId, {gains: new Map(), effectivenessEntries: new Map(), upsets: []});
         const round = roundStats.get(roundId);
-        const addEffectivenessEntry = (name, entry) => {
+        const addEffectivenessEntry = (name, team, entry) => {
             const player = players[name];
             if (!player) return;
-            const historyKey = getHistoryKeyFor(name, match);
+            const historyKey = getHistoryKeyFor(name, team, match, sortKey);
             if (!player.effectivenessHistoryEntries[historyKey]) player.effectivenessHistoryEntries[historyKey] = [];
             player.effectivenessHistoryEntries[historyKey].push(entry);
             if (!round.effectivenessEntries.has(name)) round.effectivenessEntries.set(name, []);
             round.effectivenessEntries.get(name).push(entry);
         };
 
-        pNamesA.forEach(n => addEffectivenessEntry(n, {opponentRating: Rb, scoreOwn: scoreA, totalSets: N}));
-        pNamesB.forEach(n => addEffectivenessEntry(n, {opponentRating: Ra, scoreOwn: scoreB, totalSets: N}));
+        pNamesA.forEach(n => addEffectivenessEntry(n, match.player_a_team, {opponentRating: Rb, scoreOwn: scoreA, totalSets: N}));
+        pNamesB.forEach(n => addEffectivenessEntry(n, match.player_b_team, {opponentRating: Ra, scoreOwn: scoreB, totalSets: N}));
 
         // Filter out WO matches for upsets
         if (!isDoubles && match.player_a !== 'WO' && match.player_b !== 'WO') {
@@ -2143,7 +2144,8 @@ function replayAllMatches() {
                 p.rating += deltaOwn;
                 round.gains.set(name, (round.gains.get(name) || 0) + deltaOwn);
 
-                p.history[getHistoryKeyFor(name, match)] = p.rating;
+                const historyKey = getHistoryKeyFor(name, ownTeam, match, sortKey);
+                p.history[historyKey] = p.rating;
 
                 // Max rating counts only ratings reached by gaining points, so the
                 // starting value doesn't stick as "max" for players who only lose.
@@ -2166,6 +2168,7 @@ function replayAllMatches() {
                 p.matchDetails.push({
                     date: match.date || match.round,
                     sort_key: sortKey, // order key of the match in time (see orderMatchesByDate)
+                    history_key: historyKey, // the match's point in `history`
                     round: match.round,
                     season: match.season || null,
                     opponent: opponentName,
@@ -2197,7 +2200,7 @@ function replayAllMatches() {
         });
     }
 
-    return {players, roundsSet, totalSets, latestRoundName, latestRoundId, roundStats};
+    return {players, roundsSet, totalSets, latestRoundName, latestRoundId, roundStats, lateMatches};
 }
 
 // ============================================================
@@ -4916,16 +4919,11 @@ function renderRatingLineChart(p, compareP, canvasId, chartRefSetter, attempt = 
     
     // Add keys from all rounds
     Object.values(allRounds).forEach(round => {
-        const roundOrder = (typeof round.roundOrder === 'number')
-            ? round.roundOrder
-            : getRoundOrderFromStr(round.name);
-        const sOrder = round.seasonOrder;
-        const sDisp = round.season ? ` (${round.season})` : '';
-        const historyKey = `${sOrder}-${String(roundOrder).padStart(4, '0')}|${round.name}${sDisp}`;
-        historyKeysSet.add(historyKey);
+        historyKeysSet.add(getRoundHistoryKey(round.season, round.name));
     });
     
-    // Also include any keys from player histories (in case there are rounds not in matchResults)
+    // Also include any keys from player histories: late matches (dohrávky) of the shown players,
+    // and rounds not in matchResults
     Object.keys(p.history || {}).forEach(k => historyKeysSet.add(k));
     if (compareP) {
         Object.keys(compareP.history || {}).forEach(k => historyKeysSet.add(k));
@@ -4942,6 +4940,8 @@ function renderRatingLineChart(p, compareP, canvasId, chartRefSetter, attempt = 
         for (let i = raw.length - 1; i >= 0; i--) {
             if (raw[i] !== null && raw[i] !== undefined) { lastIdx = i; break; }
         }
+        // The other player's late match right after the last round: keep the line going, flat
+        while (lastIdx + 1 < keys.length && isLateHistoryKey(keys[lastIdx + 1])) lastIdx++;
         let lastVal = raw[firstIdx];
         for (let i = firstIdx; i <= lastIdx; i++) {
             if (raw[i] === null || raw[i] === undefined) raw[i] = lastVal;
@@ -5112,7 +5112,9 @@ function renderRatingLineChart(p, compareP, canvasId, chartRefSetter, attempt = 
     const seasonStarts = [];
     labels.forEach((l, i) => {
         const s = seasonOf(l);
-        if (i > 0 && s && s !== seasonOf(labels[i - 1])) seasonStarts.push({ index: i, season: s });
+        // By key, not label: a late match of the previous season can sit inside the new one
+        const seasonKey = (k) => k.split('-')[0];
+        if (i > 0 && s && seasonKey(allKeys[i]) !== seasonKey(allKeys[i - 1])) seasonStarts.push({ index: i, season: s });
     });
     const seasonDividerPlugin = {
         id: 'seasonDividers',
@@ -5178,6 +5180,7 @@ function renderRatingLineChart(p, compareP, canvasId, chartRefSetter, attempt = 
                                 };
                                 const cur = parse(labels[index]);
                                 if (!cur) return labels[index];
+                                if (isLateHistoryKey(allKeys[index])) return [cur.num, 'dohr.'];
                                 const prev = index > 0 ? parse(labels[index - 1]) : null;
                                 if (cur.season && (!prev || prev.season !== cur.season)) {
                                     const sm = cur.season.match(/^(\S{1,3})\S*\s+(?:\d{2})?(\d{2})$/);
@@ -8870,7 +8873,38 @@ function renderMyTeamPage() {
             return a.roundNum - b.roundNum;
         });
 
-        // Calculate ratings per round using actual player history
+        // One chart point per round, plus one for each late match (dohrávka) of the shown teams,
+        // right after the round it was played after
+        const {lateMatches} = processData();
+        const lateOf = (team) => (team && lateMatches.get(team)) || [];
+        const points = [];
+        sortedRounds.forEach(round => {
+            points.push({
+                round,
+                upToKey: `${getHistoryKeyPrefix(round.season, round.name)}|${HISTORY_KEY_END}`,
+                label: round.name + (round.season ? ` (${round.season})` : '')
+            });
+            const late = new Map();
+            [...lateOf(teamName), ...lateOf(compareTeamName)].forEach(l => {
+                if (l.afterRoundId === round.id) late.set(l.key, l);
+            });
+            [...late.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).forEach(l => {
+                // Squad of the round it was played after; the match itself belongs to its own round
+                points.push({round, late: l, upToKey: l.key, label: l.label});
+            });
+        });
+        // Average rating of the lineup: a late match shows at its own point, not at its round
+        const actualRatingAt = (team, point) => {
+            const late = lateOf(team);
+            if (point.late) {
+                if (!late.some(l => l.key === point.late.key)) return null;
+                return calculateActualRatingForRound(team, {name: point.late.round, season: point.late.season});
+            }
+            if (late.some(l => getMatchRoundId(l) === point.round.id)) return null;
+            return calculateActualRatingForRound(team, point.round);
+        };
+
+        // Calculate ratings per point using actual player history
         const activeRatings = [];
         const overallRatings = [];
         const actualRatings = [];
@@ -8879,21 +8913,22 @@ function renderMyTeamPage() {
         const compareActualRatings = [];
         const labels = [];
 
-        sortedRounds.forEach(round => {
+        points.forEach(point => {
+            const {round, upToKey} = point;
             // Calculate ratings for current team
-            const { activeRating, overallRating } = calculateTeamRatingsForRound(teamPlayers, round, teamName);
-            const actualRating = calculateActualRatingForRound(teamName, round);
+            const { activeRating, overallRating } = calculateTeamRatingsForRound(teamPlayers, round, teamName, upToKey);
+            const actualRating = actualRatingAt(teamName, point);
             
             if (activeRating !== null && overallRating !== null) {
                 activeRatings.push(activeRating);
                 overallRatings.push(overallRating);
                 actualRatings.push(actualRating);
-                labels.push(round.name + (round.season ? ` (${round.season})` : ''));
+                labels.push(point.label);
 
                 // Calculate ratings for comparison team if provided
                 if (compareTeamPlayers && compareTeamName) {
-                    const compareRatings = calculateTeamRatingsForRound(compareTeamPlayers, round, compareTeamName);
-                    const compareActualRating = calculateActualRatingForRound(compareTeamName, round);
+                    const compareRatings = calculateTeamRatingsForRound(compareTeamPlayers, round, compareTeamName, upToKey);
+                    const compareActualRating = actualRatingAt(compareTeamName, point);
                     compareActiveRatings.push(compareRatings.activeRating);
                     compareOverallRatings.push(compareRatings.overallRating);
                     compareActualRatings.push(compareActualRating);
@@ -10792,13 +10827,16 @@ function renderH2HPage() {
                 return last;
             });
         };
-        const meetingKeys = new Set(meetings.map(m =>
-            `${getSeasonOrder(m.season)}-${String(getRoundOrderFromStr(m.round)).padStart(4, '0')}|${m.round}${m.season ? ` (${m.season})` : ''}`));
-        const radii = keys.map(k => (meetingKeys.has(k) ? 6 : 0));
+        // Dots where the two met; a late match can be a different point for each of them
+        const radiiOf = (p) => {
+            const own = p === pa ? meetings : getHeadToHeadMeetings(p, pa.name, {type: state.type, seasonOrder});
+            const meetingKeys = new Set(own.map(m => m.history_key));
+            return keys.map(k => (meetingKeys.has(k) ? 6 : 0));
+        };
         const dataset = (p, color) => ({
             label: splitPlayerName(p.name).last ? titleCaseName(splitPlayerName(p.name).last) : p.name,
             data: series(p), hidden: !chartShow.rating, borderColor: color, backgroundColor: color, borderWidth: 3, tension: 0.15,
-            pointRadius: radii, pointHoverRadius: 6, pointBackgroundColor: '#2c3e63', pointBorderColor: '#fff', pointBorderWidth: 2
+            pointRadius: radiiOf(p), pointHoverRadius: 6, pointBackgroundColor: '#2c3e63', pointBorderColor: '#fff', pointBorderWidth: 2
         });
         // Dashed line: player's running average rating over the rounds they played;
         // rounds the player sat out carry the previous average forward without counting
